@@ -1,0 +1,75 @@
+{
+  "site_name": "Smart Campus Live",
+  "tagline": "Know before you go",
+  "assistant_name": "Bella",
+  "ask_example": "Is the library busy right now?",
+  "info_file": "campus_info.txt",
+  "history_file": "crowd_history.db",
+  "model": "yolo26n.pt",
+  "confidence": 0.5,
+  "blur_people": true,
+  "ghost_view": false,
+  "port": 8000,
+  "esp32_port": "COM3",
+  "privacy_mode": true,
+  "local_model": "qwen3.5:0.8b",
+  "ollama_url": "http://127.0.0.1:11434",
+  "gemini_model": "gemini-3.5-flash-lite",
+  "voice_model": "small",
+  "tts_enabled": true,
+  "tts_model": "gemini-3.8-flash-lite-tts",
+  "tts_voice": "Leda",
+  "planner": {
+    "debug_endpoint": true
+  },
+  "zones": [
+    {
+      "id": "library",
+      "name": "Library",
+      "source": 0,
+      "capacity": 5,
+      "min_person_height": 0.05,
+      "minutes_per_person": 1.5,
+      "service_minutes": 4,
+      "open_hours": "08:45-17:00",
+      "walk_minutes": {"_default": 3, "canteen": 4, "office": 3, "stationery": 4},
+      "after": []
+    },
+    {
+      "id": "canteen",
+      "name": "Canteen",
+      "source": "http://PHONE_IP:4747/video",
+      "capacity": 5,
+      "min_person_height": 0.05,
+      "minutes_per_person": 2.0,
+      "service_minutes": 15,
+      "open_hours": "09:00-16:00",
+      "walk_minutes": {"_default": 3, "library": 4, "office": 3, "stationery": 1},
+      "after": []
+    }
+  ],
+  "visit_places": [
+    {
+      "id": "office",
+      "name": "College Office (Fees)",
+      "minutes_per_person": 1.0,
+      "default_wait_minutes": 4,
+      "service_minutes": 5,
+      "open_hours": "10:00-16:00",
+      "walk_minutes": {"_default": 3, "library": 3, "canteen": 3, "stationery": 3},
+      "after": [],
+      "keywords": ["office", "fee", "fees", "pay", "payment", "bank", "counter", "certificate", "bonafide", "admission"]
+    },
+    {
+      "id": "stationery",
+      "name": "Stationery Shop",
+      "minutes_per_person": 0.5,
+      "default_wait_minutes": 2,
+      "service_minutes": 3,
+      "open_hours": "09:00-16:00",
+      "walk_minutes": {"_default": 3, "canteen": 1, "library": 4, "office": 3},
+      "after": [],
+      "keywords": ["stationery", "stationary", "notebook", "assignment", "record", "records", "xerox", "print"]
+    }
+  ]
+}

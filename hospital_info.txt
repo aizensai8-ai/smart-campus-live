@@ -1,0 +1,45 @@
+HOSPITAL INFORMATION FOR ASK HOSPITAL
+(SAMPLE details for demos. On hackathon day, replace them with the real hospital's information. Plain English is fine.)
+
+ABOUT THE HOSPITAL
+- Name: City General Hospital (sample).
+- Open 24 hours for emergencies. OPD (outpatient) runs Monday to Saturday.
+
+EMERGENCY
+- The Emergency department is open 24 hours, on the ground floor near the main entrance.
+- In any medical emergency, go straight to Emergency or call 108 (ambulance) or 112 (national emergency number).
+- Ask Hospital never gives medical advice. For symptoms or medicines, please see a doctor.
+
+OPD (OUTPATIENT) AND REGISTRATION
+- OPD timings: 9:00 AM to 1:00 PM and 4:00 PM to 6:00 PM, Monday to Saturday.
+- Registration counter: ground floor, right side of the main entrance. Bring an ID card and any old prescriptions.
+- Tokens are given at the registration counter in order of arrival.
+
+DOCTORS AND DEPARTMENTS
+- General Medicine: ground floor, rooms 1 to 4.
+- Paediatrics (children): first floor, rooms 10 to 12.
+- Orthopaedics (bones): first floor, rooms 14 to 16.
+- Gynaecology: second floor, rooms 20 to 22.
+- Laboratory (blood tests): ground floor, left side. Open 7:00 AM to 7:00 PM.
+- X-ray and scans: ground floor, behind the laboratory.
+
+PHARMACY
+- The pharmacy is on the ground floor next to the billing counter. Open 24 hours.
+- Bring your doctor's prescription.
+
+VISITING HOURS
+- General wards: 11:00 AM to 12:00 PM and 5:00 PM to 7:00 PM.
+- ICU: one visitor at a time, 5:00 PM to 6:00 PM only.
+- Children under 12 are not allowed in wards.
+
+BILLING AND INSURANCE
+- Billing counter: ground floor, next to the pharmacy, 8:00 AM to 8:00 PM.
+- Cash, card and UPI accepted. Cashless insurance help desk at the billing counter.
+
+FACILITIES
+- Drinking water on every floor. Canteen on the ground floor, 7:00 AM to 9:00 PM.
+- Wheelchairs available at the main entrance. Lifts near the registration counter.
+- Parking in front of the main building.
+
+CONTACT
+- Reception: (add the real phone number here).

@@ -1,0 +1,1347 @@
+<!doctype html>
+<html lang="en">
+{% set is_hosp = 'hospital' in (site_name or '')|lower %}
+{% set quick_chips = [
+  'Is the OPD crowded right now?',
+  'What are the OPD timings?',
+  'Where is the pharmacy?',
+  'Tell me when OPD is quiet'
+] if is_hosp else [
+  'Is the Library busy right now?',
+  'Why is the bus late today?',
+  'Where is the stationery shop?',
+  'Tell me when Library is quiet'
+] %}
+<head>
+  <meta charset="utf-8">
+  <meta name="viewport" content="width=device-width, initial-scale=1">
+  <title>{{ site_name }}</title>
+  <link rel="stylesheet" href="{{ url_for('static', path='style.css') }}?v=20261129n">
+</head>
+<body class="{{ 'is-private' if privacy_mode else '' }}{{ ' is-ghost' if ghost_view else '' }}">
+  <div class="ambient-bg" aria-hidden="true">
+    <span class="blob blob-1"></span>
+    <span class="blob blob-2"></span>
+    <span class="blob blob-3"></span>
+  </div>
+  <header class="topbar">
+    <div class="topbar-inner">
+      <div class="brand-group">
+        <div class="brand"><span class="live-dot"></span>{{ site_name }}</div>
+        <span class="theme-pill">{{ "Hospital" if is_hosp else "Campus" }}</span>
+        <div class="tagline">{{ tagline }}</div>
+      </div>
+      <div class="topbar-actions">
+        {% if is_local %}
+        <button type="button" id="privacy-switch" class="privacy-switch" data-on="{{ 'true' if privacy_mode else 'false' }}"
+                title="Switch between on-laptop AI and Gemini cloud (works only on this laptop)">
+          <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true">
+            <rect x="3" y="11" width="18" height="11" rx="2" ry="2"></rect>
+            <path d="M7 11V7a5 5 0 0 1 10 0v4"></path>
+          </svg>
+          <span id="privacy-label">{{ "Privacy: ON" if privacy_mode else "Online: Gemini" }}</span>
+        </button>
+        <button type="button" id="ghost-switch" class="privacy-switch" data-on="{{ 'true' if ghost_view else 'false' }}"
+                title="Zero-pixel Ghost View shows only green silhouettes (works only on this laptop)">
+          <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true">
+            <path d="M12 22s8-4 8-10V5l-8-3-8 3v7c0 6 8 10 8 10z"></path>
+          </svg>
+          <span id="ghost-label">{{ "Ghost view: ON" if ghost_view else "Blurred view" }}</span>
+        </button>
+        <button type="button" id="phone-link-btn" class="privacy-switch phone-link-btn"
+                title="Show offline QR code so phones on the same Wi-Fi can open this dashboard">
+          <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true">
+            <rect x="5" y="2" width="14" height="20" rx="2" ry="2"></rect>
+            <line x1="12" y1="18" x2="12.01" y2="18"></line>
+          </svg>
+          <span>Phone QR</span>
+        </button>
+        {% endif %}
+        <div class="clock" id="clock">--:--:--</div>
+      </div>
+    </div>
+  </header>
+
+  <main>
+    <!-- Editorial Hero Observatory Ribbon -->
+    <div class="hero-ribbon">
+      <div class="hero-eyebrow"><span class="hero-eyebrow-dot"></span>Live {{ "Hospital" if is_hosp else "Campus" }} Observatory &middot; Edge Privacy Active</div>
+      <div class="hero-pulse-pill" id="campus-pulse-pill" data-level="low">
+        <span class="pulse-dot"></span>
+        <span id="campus-pulse-text">Monitoring live sensors&hellip;</span>
+      </div>
+    </div>
+
+    <!-- Top 4-column Bento KPI strip -->
+    <section class="summary">
+      <div class="stat">
+        <div class="stat-top">
+          <span class="stat-label">People right now</span>
+          <span class="stat-icon">
+            <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true">
+              <path d="M17 21v-2a4 4 0 0 0-4-4H5a4 4 0 0 0-4 4v2"></path><circle cx="9" cy="7" r="4"></circle>
+              <path d="M23 21v-2a4 4 0 0 0-3-3.87"></path><path d="M16 3.13a4 4 0 0 1 0 7.75"></path>
+            </svg>
+          </span>
+        </div>
+        <div class="stat-value" id="total">0</div>
+        <div class="stat-sub">Live count across active zones</div>
+      </div>
+      <div class="stat">
+        <div class="stat-top">
+          <span class="stat-label">Busiest place</span>
+          <span class="stat-icon">
+            <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true">
+              <polyline points="22 12 18 12 15 21 9 3 6 12 2 12"></polyline>
+            </svg>
+          </span>
+        </div>
+        <div class="stat-value small" id="busiest">&ndash;</div>
+        <div class="stat-sub">Highest current occupancy</div>
+      </div>
+      <div class="stat">
+        <div class="stat-top">
+          <span class="stat-label">Cameras online</span>
+          <span class="stat-icon">
+            <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true">
+              <polygon points="23 7 16 12 23 17 23 7"></polygon><rect x="1" y="5" width="15" height="14" rx="2" ry="2"></rect>
+            </svg>
+          </span>
+        </div>
+        <div class="stat-value" id="online">0/{{ zones|length }}</div>
+        <div class="stat-sub">On-device YOLO nodes</div>
+      </div>
+      <div class="stat stat-trust">
+        <div class="stat-top">
+          <span class="stat-label">Privacy guarantee</span>
+          <span class="stat-icon">
+            <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true">
+              <path d="M12 22s8-4 8-10V5l-8-3-8 3v7c0 6 8 10 8 10z"></path><polyline points="9 12 11 14 15 10"></polyline>
+            </svg>
+          </span>
+        </div>
+        <div class="stat-value small" id="kpi-privacy">0 B cloud</div>
+        <div class="stat-sub">No photos or faces are ever saved, by design.</div>
+      </div>
+    </section>
+
+    <!-- Red warning strip & Smart Wait alerts -->
+    <div class="alert hidden" id="alert"></div>
+    <div class="wait-banner hidden" id="smart-wait-banner"></div>
+    <div class="wait-bar hidden" id="smart-wait-list"></div>
+
+    <!-- Command Row: Ask Bella AI Console + Live Staff Dispatch side-by-side -->
+    <div class="command-row">
+      <section class="ask panel-card">
+        <div class="panel-head">
+          <div class="panel-title-wrap">
+            <span class="bella-badge"></span>
+            <h2 class="panel-title">Ask {{ assistant_name }}</h2>
+          </div>
+          <span class="ai-engine-pill" id="ai-engine-label">{{ "Local Qwen · Private" if privacy_mode else "Gemini Cloud" }}</span>
+        </div>
+        <form id="ask-form" class="ask-row">
+          <input id="ask-input" type="text" maxlength="300" autocomplete="off"
+                 placeholder="Try: {{ ask_example }}">
+          <button type="button" id="mic-button" class="mic" title="Open Voice Orb" aria-label="Ask by voice">
+            <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true">
+              <path d="M12 1a3 3 0 0 0-3 3v8a3 3 0 0 0 6 0V4a3 3 0 0 0-3-3z"></path>
+              <path d="M19 10v2a7 7 0 0 1-14 0v-2"></path><line x1="12" y1="19" x2="12" y2="23"></line>
+              <line x1="8" y1="23" x2="16" y2="23"></line>
+            </svg>
+          </button>
+          <button type="submit" id="ask-button">Ask</button>
+        </form>
+        <div class="quick-prompts">
+          <button type="button" class="quick-chip quick-chip-plan"
+                  data-quick-prompt="{{ 'Plan my visit: register, consult OPD doctor, get pharmacy medicine' if is_hosp else 'Plan my visit: pay fees, return a library book, get lunch' }}">Plan my visit</button>
+          {% for qtext in quick_chips %}
+          <button type="button" class="quick-chip" data-quick-prompt="{{ qtext }}">{{ qtext }}</button>
+          {% endfor %}
+        </div>
+        <div class="ask-answer hidden" id="ask-answer">
+          <span id="ask-text"></span>
+          <button type="button" id="speak-button" class="speak hidden" title="Read aloud" aria-label="Read aloud">
+            <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true">
+              <polygon points="11 5 6 9 2 9 2 15 6 15 11 19 11 5"></polygon>
+              <path d="M15.54 8.46a5 5 0 0 1 0 7.07"></path><path d="M19.07 4.93a10 10 0 0 1 0 14.14"></path>
+            </svg>
+          </button>
+        </div>
+        <div class="ask-fallback-note hidden" id="ask-fallback-note"></div>
+        <div class="ask-note note-private">Privacy mode active: voice, questions, and answers stay 100% on this laptop.</div>
+        <div class="ask-note note-online">Online mode: voice converts offline; only text questions and head-counts go to Gemini (answered in Leda voice).</div>
+      </section>
+
+      <!-- Live staff notices (visible to everyone; post/remove only on this laptop) -->
+      <section class="notice-board panel-card{% if not notices and not is_local %} hidden{% endif %}" id="notice-board">
+        <div class="panel-head">
+          <div class="panel-title-wrap">
+            <span class="notice-icon-box">
+              <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true">
+                <path d="M18 8A6 6 0 0 0 6 8c0 7-3 9-3 9h18s-3-2-3-9"></path>
+                <path d="M13.73 21a2 2 0 0 1-3.46 0"></path>
+              </svg>
+            </span>
+            <h2 class="panel-title">Live Staff Updates</h2>
+          </div>
+          {% if is_local %}
+          <button type="button" class="notice-toggle" id="notice-toggle">+ Post update</button>
+          {% endif %}
+        </div>
+        {% if is_local %}
+        <form class="notice-form hidden" id="notice-form">
+          <input id="notice-input" type="text" maxlength="200" autocomplete="off"
+                 placeholder="Example: 5th sem internals today - buses leave at 4:30 PM">
+          <button type="submit">Post</button>
+        </form>
+        {% endif %}
+        <ul class="notice-list{% if not notices %} hidden{% endif %}" id="notice-list">
+          {% for n in notices %}
+          <li class="notice-item" data-notice-id="{{ n.id }}">
+            <span><span class="notice-meta">{{ n.time }}</span>{{ n.text }}</span>
+            {% if is_local %}<button type="button" class="notice-del" data-del="{{ n.id }}" title="Remove notice">&times;</button>{% endif %}
+          </li>
+          {% endfor %}
+        </ul>
+        <div class="notice-empty{% if notices or not is_local %} hidden{% endif %}" id="notice-empty">
+          No live notices posted right now. Staff updates posted here automatically override {{ assistant_name }}'s normal answers.
+        </div>
+      </section>
+    </div>
+
+    <!-- Plan My Visit interactive timeline (opens when a visit plan is requested) -->
+    <section class="panel-card visit-plan hidden" id="visit-plan-card" aria-label="Visit plan timeline">
+      <div class="panel-head">
+        <div class="panel-title-wrap">
+          <h2 class="panel-title">Your Visit Plan</h2>
+          <span class="plan-saved-pill" id="plan-saved-pill"></span>
+        </div>
+        <div class="plan-header-actions">
+          <button type="button" class="plan-watch-btn" id="plan-watch-btn" data-on="false">Keep me updated</button>
+          <button type="button" class="plan-close-btn" id="plan-close-btn" title="Hide plan" aria-label="Hide plan">&times;</button>
+        </div>
+      </div>
+      <div class="plan-chips-label">Understood places (tap to fix):</div>
+      <div class="plan-chips" id="plan-chips"></div>
+      <div class="plan-timeline" id="plan-timeline"></div>
+      <div class="plan-notes hidden" id="plan-notes"></div>
+    </section>
+
+    <!-- Equal 2-column Spatial Zone Grid -->
+    <section class="grid">
+      {% for z in zones %}
+      <article class="card" data-zone="{{ z.id }}" data-level="offline" data-spot="{{ 'true' if z.spot_mode else 'false' }}">
+        <div class="video-mat">
+          <div class="video-wrap">
+            <img src="/video/{{ z.id }}" alt="Live view of {{ z.name }}">
+            <div class="offline-cover">
+              <div class="offline-ring">
+                <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true">
+                  <path d="M16.5 9.4l-9-5.19"></path><polygon points="23 7 16 12 23 17 23 7"></polygon>
+                  <rect x="1" y="5" width="15" height="14" rx="2" ry="2"></rect>
+                </svg>
+              </div>
+              <div class="offline-title">{{ z.name }} &middot; Standby</div>
+              <div class="offline-sub">Awaiting camera stream &middot; Auto-reconnecting</div>
+            </div>
+            <span class="badge" data-field="level">Starting&hellip;</span>
+            <span class="stream-mode-pill" data-field="mode">{{ "GHOST · 0 PX" if ghost_view else "BLURRED FEED" }}</span>
+          </div>
+        </div>
+        <div class="card-body">
+          <div class="card-head">
+            <h2>{{ z.name }}</h2>
+            <span class="fps" data-field="fps"></span>
+          </div>
+          <div class="count-row">
+            <div class="count-main">
+              <div class="count"><span data-field="count">0</span><span class="cap"{% if z.spot_mode %} style="display:none"{% endif %}> / {{ z.capacity }} people</span></div>
+              <div class="hint" data-field="hint"></div>
+            </div>
+            <div class="ring-gauge" aria-hidden="true">
+              <svg viewBox="0 0 44 44">
+                <circle class="ring-track" cx="22" cy="22" r="17"></circle>
+                <circle class="ring-fill" cx="22" cy="22" r="17" data-field="ring"></circle>
+              </svg>
+              <span class="ring-pct" data-field="pct">--</span>
+            </div>
+          </div>
+          <div class="bar"><div class="bar-fill" data-field="bar"></div></div>
+          <button type="button" class="wait-btn" data-wait-zone="{{ z.id }}" data-wait-name="{{ z.name }}">Notify me when quiet (&lt;30%)</button>
+          <div class="history">
+            <div class="history-label"><span>Last 3 hours</span><span data-field="peak"></span></div>
+            <svg class="spark" viewBox="0 0 300 48" preserveAspectRatio="none" data-field="spark"></svg>
+            <div class="history-text" data-field="besttime">Collecting crowd history&hellip;</div>
+          </div>
+        </div>
+      </article>
+      {% endfor %}
+    </section>
+  </main>
+
+  <footer>
+    <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true">
+      <path d="M12 22s8-4 8-10V5l-8-3-8 3v7c0 6 8 10 8 10z"></path><polyline points="9 12 11 14 15 10"></polyline>
+    </svg>
+    <span>Privacy Proof &mdash; <span id="proof-policy">No photos or faces are ever saved, by design.</span> &middot; Sent to cloud: <b id="proof-cloud">0 B</b></span>
+  </footer>
+
+  <!-- Centered Voice Orb overlay -->
+  <div id="voice-overlay" class="voice-overlay hidden" role="dialog" aria-modal="true" aria-label="Voice assistant">
+    <div class="voice-modal">
+      <button type="button" id="voice-close" class="voice-close" title="Close voice mode" aria-label="Close voice mode">&times;</button>
+      <div class="voice-title">{{ assistant_name }} Voice</div>
+      <div class="voice-orb-wrap">
+        <button type="button" id="voice-orb" class="voice-orb" data-state="listening" aria-label="Tap orb to stop and send"></button>
+      </div>
+      <p id="voice-status" class="voice-status">Listening... tap orb to send</p>
+      <p id="voice-transcript" class="voice-transcript hidden"></p>
+      <div id="voice-reply" class="voice-reply hidden"></div>
+      <p id="voice-fallback-note" class="ask-fallback-note hidden"></p>
+      <div class="voice-actions">
+        <button type="button" id="voice-again" class="voice-again hidden">Ask again</button>
+        <button type="button" id="voice-done" class="voice-done">Close</button>
+      </div>
+    </div>
+  </div>
+
+  {% if is_local %}
+  <!-- Offline QR dialog for phones on same Wi-Fi -->
+  <div id="qr-overlay" class="qr-overlay hidden" role="dialog" aria-modal="true" aria-label="Open on phone">
+    <div class="qr-modal">
+      <button type="button" id="qr-close" class="voice-close" title="Close" aria-label="Close">&times;</button>
+      <h3>Open on Your Phone</h3>
+      <div class="qr-box"><img id="qr-img" alt="QR code to open dashboard on phone"></div>
+      <div id="qr-url" class="qr-url">Loading address...</div>
+      <p id="qr-note" class="qr-note">Point your phone camera at this QR code while on the same Wi-Fi or hotspot.</p>
+      <button type="button" id="qr-done" class="voice-done">Close</button>
+    </div>
+  </div>
+  {% endif %}
+
+  <script src="{{ url_for('static', path='smart_wait.js') }}?v=20261129m"></script>
+  <script>
+    // Asks the server for the latest numbers every second and updates the page.
+    const LEVEL_TEXT = { low: "Not busy", medium: "Getting busy", high: "Crowded", offline: "Standby" };
+    const HINT_TEXT  = { low: "Good time to go", medium: "Filling up", high: "Try again later", offline: "Reconnecting stream..." };
+
+    function formatBytes(bytes) {
+      if (!bytes) return "0 B";
+      if (bytes < 1024) return bytes + " B";
+      if (bytes < 1024 * 1024) return (bytes / 1024).toFixed(1) + " KB";
+      return (bytes / (1024 * 1024)).toFixed(2) + " MB";
+    }
+
+    async function refresh() {
+      try {
+        const response = await fetch("/api/status", { cache: "no-store" });
+        const data = await response.json();
+        document.getElementById("total").textContent = data.total_people;
+        if (typeof data.privacy_mode === "boolean" && data.privacy_mode !== PRIVACY_MODE) showPrivacy(data.privacy_mode);
+        if (typeof data.ghost_view === "boolean" && data.ghost_view !== GHOST_VIEW) showGhost(data.ghost_view);
+        if (data.privacy_proof) {
+          const cloudLabel = formatBytes(data.privacy_proof.cloud_bytes);
+          if (data.privacy_proof.policy) {
+            const pol = document.getElementById("proof-policy");
+            if (pol) pol.textContent = data.privacy_proof.policy;
+          }
+          document.getElementById("proof-cloud").textContent = cloudLabel;
+          const kpiPriv = document.getElementById("kpi-privacy");
+          if (kpiPriv) kpiPriv.textContent = cloudLabel + " cloud";
+        }
+        document.getElementById("clock").textContent = data.time;
+
+        let online = 0, busiest = null, crowded = [];
+        for (const z of data.zones) {
+          const card = document.querySelector(`[data-zone="${z.id}"]`);
+          if (!card) continue;
+          card.dataset.level = z.level;
+          let ringPct = 0;
+          let pctText = "--";
+          if (z.spot_mode) {
+            const occupied = z.count > 0;
+            const mins = z.spot_minutes > 0 ? ` (${z.spot_minutes}m)` : "";
+            card.querySelector('[data-field="count"]').textContent = !z.online ? "-" : (occupied ? "Occupied" : "Available" + mins);
+            card.querySelector('[data-field="level"]').textContent = !z.online ? "Standby" : (occupied ? "Occupied" : "Available");
+            ringPct = z.online && occupied ? 100 : 0;
+            pctText = !z.online ? "OFF" : (occupied ? "IN" : "FREE");
+            card.querySelector('[data-field="bar"]').style.width = ringPct + "%";
+            card.querySelector('[data-field="hint"]').textContent = !z.online ? "Reconnecting stream..." : (occupied ? "Someone is inside" : "Free right now");
+          } else {
+            ringPct = z.online ? Math.min(z.percent, 100) : 0;
+            pctText = z.online ? Math.min(z.percent, 100) + "%" : "OFF";
+            card.querySelector('[data-field="count"]').textContent = z.online ? z.count : "-";
+            card.querySelector('[data-field="level"]').textContent = LEVEL_TEXT[z.level];
+            card.querySelector('[data-field="bar"]').style.width = ringPct + "%";
+            card.querySelector('[data-field="hint"]').textContent = HINT_TEXT[z.level];
+          }
+          const ringEl = card.querySelector('[data-field="ring"]');
+          const pctEl = card.querySelector('[data-field="pct"]');
+          if (ringEl) ringEl.style.strokeDashoffset = (106.8 * (1 - ringPct / 100)).toFixed(1);
+          if (pctEl) pctEl.textContent = pctText;
+          card.querySelector('[data-field="fps"]').textContent = z.online ? z.fps + " FPS" : "";
+          if (z.online) {
+            online++;
+            if (!busiest || z.percent > busiest.percent) busiest = z;
+            if (z.level === "high") crowded.push(z.name);
+          }
+        }
+        document.getElementById("online").textContent = online + "/" + data.zones.length;
+        document.getElementById("busiest").textContent = busiest ? busiest.name + " (" + busiest.percent + "%)" : "-";
+        const pulsePill = document.getElementById("campus-pulse-pill");
+        const pulseText = document.getElementById("campus-pulse-text");
+        if (pulsePill && pulseText) {
+          if (!online) {
+            pulsePill.dataset.level = "low";
+            pulseText.textContent = "Waiting for camera sensors...";
+          } else if (crowded.length) {
+            pulsePill.dataset.level = "high";
+            pulseText.textContent = "Crowded right now at " + crowded.join(", ");
+          } else if (busiest && busiest.level === "medium") {
+            pulsePill.dataset.level = "medium";
+            pulseText.textContent = busiest.name + " is getting busy (" + busiest.percent + "%)";
+          } else {
+            pulsePill.dataset.level = "low";
+            pulseText.textContent = "Calm right now \u00b7 Peak " + busiest.percent + "% at " + busiest.name;
+          }
+        }
+
+        const alertBox = document.getElementById("alert");
+        if (crowded.length) {
+          alertBox.textContent = "Crowded right now: " + crowded.join(", ");
+          alertBox.classList.remove("hidden");
+        } else {
+          alertBox.classList.add("hidden");
+        }
+        if (window.SmartWait) window.SmartWait.update(data.zones);
+        if (window.updateVisitPlanLive) window.updateVisitPlanLive(data.zones);
+      } catch (error) {
+        document.getElementById("clock").textContent = "Reconnecting...";
+      }
+    }
+    refresh();
+    setInterval(refresh, 1000);
+
+    // Cursor-reactive Liquid Glass specular highlight across cards
+    for (const glass of document.querySelectorAll(".stat, .panel-card, .card")) {
+      glass.addEventListener("pointermove", (e) => {
+        const rect = glass.getBoundingClientRect();
+        glass.style.setProperty("--mx", (e.clientX - rect.left).toFixed(0) + "px");
+        glass.style.setProperty("--my", (e.clientY - rect.top).toFixed(0) + "px");
+      });
+    }
+
+    // Once a minute: draw a Stripe-style gradient sparkline with glowing live end-point dot.
+    function drawChart(svg, h, zoneId) {
+      const W = 300, H = 48, end = Date.now() / 1000, start = end - h.hours * 3600;
+      if (h.points.length < 2) { svg.innerHTML = ""; return; }
+      const pts = h.points.map(([ts, c]) => [
+        Math.max(0, (ts - start) / (end - start)) * W,
+        H - 4 - Math.min(c / h.capacity, 1) * (H - 8)
+      ]);
+      const line = pts.map(p => p[0].toFixed(1) + "," + p[1].toFixed(1)).join(" ");
+      const area = pts[0][0].toFixed(1) + "," + H + " " + line + " " + pts[pts.length - 1][0].toFixed(1) + "," + H;
+      const last = pts[pts.length - 1];
+      const lx = last[0].toFixed(1), ly = last[1].toFixed(1);
+      const gid = "sg-" + String(zoneId || "z").replace(/[^a-zA-Z0-9_-]/g, "");
+      svg.innerHTML =
+        '<defs><linearGradient id="' + gid + '" x1="0" y1="0" x2="0" y2="1">' +
+        '<stop offset="0%" stop-color="#c96442" stop-opacity="0.32"/>' +
+        '<stop offset="100%" stop-color="#c96442" stop-opacity="0"/>' +
+        '</linearGradient></defs>' +
+        '<polygon points="' + area + '" fill="url(#' + gid + ')"/>' +
+        '<polyline class="spark-line" stroke-linecap="round" points="' + line + '"/>' +
+        '<circle class="spark-halo" cx="' + lx + '" cy="' + ly + '" r="6"/>' +
+        '<circle class="spark-dot" cx="' + lx + '" cy="' + ly + '" r="3.2"/>';
+    }
+
+    async function refreshHistory() {
+      for (const card of document.querySelectorAll("[data-zone]")) {
+        try {
+          const response = await fetch("/api/history/" + encodeURIComponent(card.dataset.zone), { cache: "no-store" });
+          const h = await response.json();
+          drawChart(card.querySelector('[data-field="spark"]'), h, card.dataset.zone);
+          const peak = h.points.length ? Math.max(...h.points.map(p => p[1])) : null;
+          card.querySelector('[data-field="peak"]').textContent = peak === null ? "" : "Peak: " + Math.round(peak);
+          card.querySelector('[data-field="besttime"]').textContent = h.quietest
+            ? "Usually quietest around " + h.quietest + " \u00b7 busiest around " + h.busiest
+            : (h.points.length < 2 ? "Collecting crowd history... first points appear in 2 minutes"
+                                   : "Learning this place's busy hours...");
+        } catch (error) { /* try again next minute */ }
+      }
+    }
+    refreshHistory();
+    setInterval(refreshHistory, 60000);
+
+    // Ask {{ assistant_name }}: show answers, read them aloud, and handle typed and spoken questions.
+    let PRIVACY_MODE = {{ "true" if privacy_mode else "false" }};
+    let GHOST_VIEW = {{ "true" if ghost_view else "false" }};
+
+    // Privacy switch: one click flips between the on-laptop AI and Gemini (only rendered and allowed on this laptop).
+    const privacySwitch = document.getElementById("privacy-switch");
+    function showPrivacy(on) {
+      PRIVACY_MODE = on;
+      if (privacySwitch) privacySwitch.dataset.on = on ? "true" : "false";
+      const privLabel = document.getElementById("privacy-label");
+      if (privLabel) privLabel.textContent = on ? "Privacy: ON" : "Online: Gemini";
+      const eng = document.getElementById("ai-engine-label");
+      if (eng) eng.textContent = on ? "Local Qwen \u00b7 Private" : "Gemini Cloud";
+      document.body.classList.toggle("is-private", on);
+    }
+    showPrivacy(PRIVACY_MODE);
+    if (privacySwitch) {
+      privacySwitch.addEventListener("click", async () => {
+        try {
+          const response = await fetch("/api/privacy", {
+            method: "POST",
+            headers: { "Content-Type": "application/json" },
+            body: JSON.stringify({ on: !PRIVACY_MODE })
+          });
+          if (response.ok) showPrivacy((await response.json()).privacy_mode);
+          else showAnswer("Privacy mode can only be switched on the laptop running Smart Campus Live.", "");
+        } catch (error) { /* server not reachable */ }
+      });
+    }
+
+    // Ghost view switch: laptop can toggle; phones on Wi-Fi always receive zero-pixel Ghost view.
+    const ghostSwitch = document.getElementById("ghost-switch");
+    function showGhost(on) {
+      GHOST_VIEW = on;
+      if (ghostSwitch) ghostSwitch.dataset.on = on ? "true" : "false";
+      const ghostLabel = document.getElementById("ghost-label");
+      if (ghostLabel) ghostLabel.textContent = on ? "Ghost view: ON" : "Blurred view";
+      document.body.classList.toggle("is-ghost", on);
+      for (const pill of document.querySelectorAll('[data-field="mode"]')) {
+        pill.textContent = on ? "GHOST \u00b7 0 PX" : "BLURRED FEED";
+      }
+    }
+    showGhost(GHOST_VIEW);
+    if (ghostSwitch) {
+      ghostSwitch.addEventListener("click", async () => {
+        try {
+          const response = await fetch("/api/ghost", {
+            method: "POST",
+            headers: { "Content-Type": "application/json" },
+            body: JSON.stringify({ on: !GHOST_VIEW })
+          });
+          if (response.ok) showGhost((await response.json()).ghost_view);
+          else showAnswer("Ghost view can only be switched on the laptop running Smart Campus Live.", "");
+        } catch (error) { /* server not reachable */ }
+      });
+    }
+    const askBox = document.getElementById("ask-answer");
+    const askText = document.getElementById("ask-text");
+    const askFallbackNote = document.getElementById("ask-fallback-note");
+    const speakButton = document.getElementById("speak-button");
+
+    function showFallbackNote(note) {
+      if (note) {
+        askFallbackNote.textContent = note;
+        askFallbackNote.classList.remove("hidden");
+      } else {
+        askFallbackNote.classList.add("hidden");
+      }
+    }
+
+    function showAnswer(text, source, note) {
+      askBox.classList.remove("hidden");
+      askBox.dataset.source = source || "";
+      askText.textContent = text;
+      showFallbackNote(note);
+      speakButton.classList.toggle("hidden", !(source === "gemini" || source === "local" || source === "offline"));
+    }
+
+    // Read aloud: first try Gemini's Leda voice; in Privacy mode (or if offline), use an offline female browser voice.
+    const FEMALE_VOICE_HINTS = ["zira", "heera", "hazel", "susan", "catherine", "linda", "eva", "kalpana", "aria", "jenny", "michelle", "samantha", "victoria", "karen", "moira", "tessa", "veena", "lekha", "female", "woman"];
+
+    function isOfflineVoice(voice) {
+      if (!voice || voice.localService !== true) return false;
+      const name = (voice.name || "").toLowerCase();
+      return !name.includes("online") && !name.includes("natural");
+    }
+
+    function loadBrowserVoices() {
+      const synth = window.speechSynthesis;
+      const existing = synth.getVoices();
+      if (existing.length) return Promise.resolve(existing);
+      return new Promise((resolve) => {
+        let done = false;
+        const finish = () => {
+          if (done) return;
+          done = true;
+          synth.onvoiceschanged = null;
+          resolve(synth.getVoices());
+        };
+        synth.onvoiceschanged = finish;
+        setTimeout(finish, 1000);
+      });
+    }
+
+    function pickOfflineFemaleVoice(voices) {
+      const local = voices.filter(isOfflineVoice);
+      if (!local.length) return null;
+      const byName = (part) => local.find((v) => v.name.toLowerCase().includes(part));
+      return byName("microsoft zira")
+          || byName("microsoft heera")
+          || local.find((v) => FEMALE_VOICE_HINTS.some((hint) => v.name.toLowerCase().includes(hint)))
+          || local.find((v) => v.default)
+          || local[0];
+    }
+
+    if ("speechSynthesis" in window) window.speechSynthesis.getVoices();
+
+    let currentAudio = null;
+    let speakSession = 0;
+
+    function stopSpeaking() {
+      speakSession++;
+      if (currentAudio) {
+        currentAudio.onended = null;
+        currentAudio.onerror = null;
+        currentAudio.pause();
+        currentAudio = null;
+      }
+      if ("speechSynthesis" in window) window.speechSynthesis.cancel();
+      speakButton.disabled = false;
+    }
+
+    const IS_LOCAL = {{ "true" if is_local else "false" }};
+
+    async function speakWithBrowserVoice(text, mySession, notify) {
+      if (mySession !== speakSession || !("speechSynthesis" in window)) return;
+      const voices = await loadBrowserVoices();
+      const voice = pickOfflineFemaleVoice(voices) || voices.find((v) => (v.lang || "").startsWith("en")) || voices[0] || null;
+      if (mySession !== speakSession) return;
+      await new Promise((resolve) => {
+        const utterance = new SpeechSynthesisUtterance(text);
+        if (voice) {
+          utterance.voice = voice;
+          utterance.lang = voice.lang;
+        } else {
+          utterance.lang = "en-US";
+        }
+        utterance.onend = resolve;
+        utterance.onerror = resolve;
+        notify("speaking");
+        window.speechSynthesis.speak(utterance);
+      });
+    }
+
+    async function speak(text, onState) {
+      stopSpeaking();
+      const mySession = speakSession;
+      speakButton.disabled = true;
+      const notify = (state) => {
+        if (onState && mySession === speakSession) onState(state);
+      };
+      if (!IS_LOCAL) {
+        // Non-local phones use native browser speech directly so 20+ visitors never hammer laptop /api/speak CPU.
+        await speakWithBrowserVoice(text, mySession, notify);
+        if (mySession === speakSession) {
+          speakButton.disabled = false;
+          notify("done");
+        }
+        return;
+      }
+      try {
+        const controller = new AbortController();
+        const timer = setTimeout(() => controller.abort(), 25000);
+        const response = await fetch("/api/speak", {
+          method: "POST",
+          headers: { "Content-Type": "application/json" },
+          body: JSON.stringify({ text: text }),
+          signal: controller.signal
+        });
+        clearTimeout(timer);
+        const note = response.headers.get("X-Fallback-Note");
+        if (note) {
+          showFallbackNote(note);
+          if (window.onVoiceFallbackNote) window.onVoiceFallbackNote(note);
+        }
+        if (!response.ok) throw new Error("Server voice not available");
+        const url = URL.createObjectURL(await response.blob());
+        if (mySession !== speakSession) { URL.revokeObjectURL(url); return; }
+        currentAudio = new Audio(url);
+        await new Promise((resolve) => {
+          const finish = () => {
+            URL.revokeObjectURL(url);
+            if (currentAudio) { currentAudio.onended = null; currentAudio.onerror = null; }
+            resolve();
+          };
+          currentAudio.onended = finish;
+          currentAudio.onerror = finish;
+          notify("speaking");
+          currentAudio.play().catch(finish);
+        });
+      } catch (error) {
+        await speakWithBrowserVoice(text, mySession, notify);
+      }
+      if (mySession === speakSession) {
+        speakButton.disabled = false;
+        notify("done");
+      }
+    }
+    speakButton.addEventListener("click", () => speak(askText.textContent));
+
+    if (window.SmartWait) {
+      window.SmartWait.init({
+        bannerEl: document.getElementById("smart-wait-banner"),
+        listEl: document.getElementById("smart-wait-list"),
+        onFire: (msg) => speak(msg),
+      });
+    }
+
+    // Live staff notice board (post/remove works only on this laptop; phones see live updates).
+    const noticeBoard = document.getElementById("notice-board");
+    const noticeList = document.getElementById("notice-list");
+    const noticeToggle = document.getElementById("notice-toggle");
+    const noticeForm = document.getElementById("notice-form");
+    const noticeInput = document.getElementById("notice-input");
+
+    function renderNotices(items, isLocal) {
+      noticeList.innerHTML = "";
+      for (const n of items) {
+        const li = document.createElement("li");
+        li.className = "notice-item";
+        const body = document.createElement("span");
+        const meta = document.createElement("span");
+        meta.className = "notice-meta";
+        meta.textContent = n.time || "";
+        body.appendChild(meta);
+        body.appendChild(document.createTextNode(n.text || ""));
+        li.appendChild(body);
+        if (isLocal) {
+          const del = document.createElement("button");
+          del.type = "button";
+          del.className = "notice-del";
+          del.textContent = "\u00d7";
+          del.title = "Remove notice";
+          del.addEventListener("click", () => deleteNotice(n.id));
+          li.appendChild(del);
+        }
+        noticeList.appendChild(li);
+      }
+      noticeList.classList.toggle("hidden", !items.length);
+      noticeBoard.classList.toggle("hidden", !items.length && !isLocal);
+      const noticeEmpty = document.getElementById("notice-empty");
+      if (noticeEmpty) noticeEmpty.classList.toggle("hidden", items.length > 0 || !isLocal);
+    }
+
+    async function refreshNotices() {
+      try {
+        const response = await fetch("/api/notices", { cache: "no-store" });
+        if (!response.ok) return;
+        const data = await response.json();
+        renderNotices(data.notices || [], Boolean(data.is_local));
+      } catch (e) { /* try again next cycle */ }
+    }
+
+    async function deleteNotice(id) {
+      try {
+        const response = await fetch("/api/notices/" + encodeURIComponent(id), { method: "DELETE" });
+        if (response.ok) renderNotices((await response.json()).notices || [], IS_LOCAL);
+      } catch (e) { /* ignore */ }
+    }
+
+    if (noticeToggle && noticeForm) {
+      noticeToggle.addEventListener("click", () => {
+        noticeForm.classList.toggle("hidden");
+        if (!noticeForm.classList.contains("hidden")) noticeInput.focus();
+      });
+      noticeForm.addEventListener("submit", async (event) => {
+        event.preventDefault();
+        const text = noticeInput.value.trim();
+        if (!text) return;
+        try {
+          const response = await fetch("/api/notices", {
+            method: "POST",
+            headers: { "Content-Type": "application/json" },
+            body: JSON.stringify({ text })
+          });
+          if (response.ok) {
+            noticeInput.value = "";
+            noticeForm.classList.add("hidden");
+            renderNotices((await response.json()).notices || [], IS_LOCAL);
+          }
+        } catch (e) { /* ignore */ }
+      });
+    }
+    for (const btn of noticeList.querySelectorAll("[data-del]")) {
+      btn.addEventListener("click", () => deleteNotice(btn.dataset.del));
+    }
+    setInterval(refreshNotices, 10000);
+
+    // Interactive Plan My Visit timeline, understood-place chips, and live re-planning alerts
+    const visitPlanCard = document.getElementById("visit-plan-card");
+    const planSavedPill = document.getElementById("plan-saved-pill");
+    const planWatchBtn = document.getElementById("plan-watch-btn");
+    const planCloseBtn = document.getElementById("plan-close-btn");
+    const planChips = document.getElementById("plan-chips");
+    const planTimeline = document.getElementById("plan-timeline");
+    const planNotes = document.getElementById("plan-notes");
+
+    let currentPlan = null;
+    let planSelectedIds = [];
+    let planDoneIds = new Set();
+    let planWatchOn = false;
+    let planWatchSnapshot = {};
+    let planReplanInFlight = false;
+    let planRequestSeq = 0;
+    let latestZonesList = [];
+
+    function snapshotZones(zonesList) {
+      const snap = {};
+      for (const z of zonesList || []) {
+        snap[z.id] = { count: z.count || 0, level: z.level || "low", percent: z.percent || 0, online: !!z.online };
+      }
+      return snap;
+    }
+
+    function setPlanWatch(on) {
+      planWatchOn = on;
+      if (planWatchBtn) {
+        planWatchBtn.dataset.on = on ? "true" : "false";
+        planWatchBtn.textContent = on ? "Updating live \u00b7 ON" : "Keep me updated";
+      }
+      if (on) {
+        planWatchSnapshot = snapshotZones(latestZonesList);
+      }
+    }
+
+    if (planWatchBtn) {
+      planWatchBtn.addEventListener("click", () => setPlanWatch(!planWatchOn));
+    }
+    if (planCloseBtn && visitPlanCard) {
+      planCloseBtn.addEventListener("click", () => {
+        visitPlanCard.classList.add("hidden");
+        setPlanWatch(false);
+      });
+    }
+
+    async function recomputeVisitPlan(placeIds) {
+      const reqId = ++planRequestSeq;
+      planSelectedIds = placeIds.slice();
+      try {
+        const res = await fetch("/api/plan", {
+          method: "POST",
+          cache: "no-store",
+          headers: { "Content-Type": "application/json" },
+          body: JSON.stringify({ places: planSelectedIds }),
+        });
+        if (!res.ok || reqId !== planRequestSeq) return null;
+        const plan = await res.json();
+        if (reqId !== planRequestSeq) return null;
+        renderVisitPlan(plan);
+        return plan;
+      } catch (e) {
+        return null;
+      }
+    }
+
+    function showVisitPlan(plan) {
+      if (!plan) return;
+      planRequestSeq++;
+      planDoneIds = new Set();
+      planSelectedIds = (plan.requested_ids || []).slice();
+      renderVisitPlan(plan);
+    }
+
+    function renderVisitPlan(plan) {
+      if (!visitPlanCard || !plan) return;
+      currentPlan = plan;
+      visitPlanCard.classList.remove("hidden");
+
+      const saved = Math.round(plan.minutes_saved || 0);
+      const total = Math.round(plan.total_minutes || 0);
+      if (saved >= 1) {
+        planSavedPill.textContent = `Saves ~${saved} min \u00b7 ${total} min total`;
+      } else if (plan.stops && plan.stops.length) {
+        planSavedPill.textContent = `~${total} min total`;
+      } else {
+        planSavedPill.textContent = "Pick places below";
+      }
+
+      // Understood-place chips (tap to remove an active place or add an omitted one)
+      planChips.replaceChildren();
+      const activeSet = new Set(planSelectedIds);
+      const avail = plan.available_places || [];
+      for (const place of avail) {
+        const isActive = activeSet.has(place.id);
+        const chip = document.createElement("button");
+        chip.type = "button";
+        chip.className = "plan-chip" + (isActive ? " active" : "");
+        chip.textContent = isActive ? `\u2713 ${place.name}` : `+ ${place.name}`;
+        chip.title = isActive ? "Tap to remove from visit" : "Tap to add to visit";
+        chip.addEventListener("click", () => {
+          const next = isActive
+            ? planSelectedIds.filter((id) => id !== place.id)
+            : planSelectedIds.concat([place.id]);
+          planDoneIds.delete(place.id);
+          recomputeVisitPlan(next);
+        });
+        planChips.appendChild(chip);
+      }
+
+      // Clear completely and rebuild timeline verbatim in backend stop order (no frontend time math)
+      planTimeline.replaceChildren();
+      const stopsList = Array.isArray(plan.stops) ? plan.stops : [];
+      const remainingStops = stopsList.filter((s) => !planDoneIds.has(s.id));
+      let firstRemainingMarked = false;
+      const frag = document.createDocumentFragment();
+      for (let stopIdx = 0; stopIdx < stopsList.length; stopIdx++) {
+        const stop = stopsList[stopIdx];
+        const isDone = planDoneIds.has(stop.id);
+        const row = document.createElement("div");
+        row.className = "plan-step" + (isDone ? " is-done" : "");
+
+        const num = document.createElement("span");
+        num.className = "plan-step-num";
+        num.textContent = isDone ? "\u2713" : String(stop.step);
+        row.appendChild(num);
+
+        const main = document.createElement("div");
+        main.className = "plan-step-main";
+
+        const top = document.createElement("div");
+        top.className = "plan-step-top";
+        const nameEl = document.createElement("span");
+        nameEl.className = "plan-step-name";
+        nameEl.textContent = stop.name;
+        top.appendChild(nameEl);
+
+        if (!isDone && !firstRemainingMarked && stop.level !== "high") {
+          firstRemainingMarked = true;
+          const badge = document.createElement("span");
+          badge.className = "best-first-badge";
+          badge.textContent = stop.badge || "Best first stop right now";
+          top.appendChild(badge);
+        }
+
+        const timeEl = document.createElement("span");
+        timeEl.className = "plan-step-time";
+        timeEl.style.whiteSpace = "nowrap";
+        timeEl.textContent = (stop.arrive_time && stop.depart_time)
+          ? `${stop.arrive_time} \u2013 ${stop.depart_time}`
+          : (stop.arrive_time || stop.depart_time || "");
+        top.appendChild(timeEl);
+        main.appendChild(top);
+
+        const meta = document.createElement("div");
+        meta.className = "plan-step-meta";
+        const waitKind = stop.wait_source === "history" ? "usual for hour" : (stop.wait_source === "live" ? "live" : "typical");
+        const bits = [];
+        if (stop.walk_minutes > 0) bits.push(`Walk ${Math.round(stop.walk_minutes)}m`);
+        bits.push(`Wait ~${Math.round(stop.wait_minutes)}m (${waitKind})`);
+        bits.push(`Visit ${Math.round(stop.service_minutes)}m`);
+        if (stop.has_camera && stop.online && typeof stop.percent === "number") {
+          bits.push(`${stop.percent}% full`);
+        }
+        const metaText = document.createElement("span");
+        metaText.textContent = bits.join(" \u00b7 ");
+        meta.appendChild(metaText);
+
+        if (!isDone && remainingStops.length >= 1) {
+          const doneBtn = document.createElement("button");
+          doneBtn.type = "button";
+          doneBtn.className = "plan-done-btn";
+          doneBtn.textContent = remainingStops.length > 1 ? "Done \u00b7 Next stop" : "Mark done";
+          doneBtn.addEventListener("click", () => {
+            planDoneIds.add(stop.id);
+            renderVisitPlan(currentPlan);
+            const nextStops = (currentPlan.stops || []).filter((s) => !planDoneIds.has(s.id));
+            if (nextStops.length && window.SmartWait) {
+              const nx = nextStops[0];
+              window.SmartWait.notify(`Next stop: ${nx.name} (~${Math.round(nx.wait_minutes)}m wait, ${Math.round(nx.walk_minutes)}m walk).`);
+            } else if (!nextStops.length && window.SmartWait) {
+              setPlanWatch(false);
+              window.SmartWait.notify("All planned stops done!");
+            }
+          });
+          meta.appendChild(doneBtn);
+        }
+
+        main.appendChild(meta);
+        if (stopIdx === 0 && !plan.reordered) {
+          const baselineEl = document.createElement("div");
+          baselineEl.className = "plan-step-why";
+          baselineEl.textContent = "Your order is already fastest \u2014 0 min saved. I'll keep watching.";
+          main.appendChild(baselineEl);
+        }
+        if (stop.triggered_replan && stop.why_line) {
+          const whyEl = document.createElement("div");
+          whyEl.className = "plan-step-why";
+          whyEl.textContent = stop.why_line;
+          main.appendChild(whyEl);
+        }
+        row.appendChild(main);
+        frag.appendChild(row);
+      }
+      planTimeline.appendChild(frag);
+
+      planNotes.replaceChildren();
+      const notes = [].concat(plan.rule_notes || []);
+      for (const c of plan.skipped_closed || []) {
+        notes.push(`Skipped ${c.name}: ${c.reason}`);
+      }
+      if (notes.length) {
+        for (const text of notes) {
+          const line = document.createElement("div");
+          line.textContent = text;
+          planNotes.appendChild(line);
+        }
+        planNotes.classList.remove("hidden");
+      } else {
+        planNotes.classList.add("hidden");
+      }
+    }
+
+    window.updateVisitPlanLive = async function updateVisitPlanLive(zonesList) {
+      latestZonesList = zonesList || [];
+      if (!planWatchOn || !currentPlan || planReplanInFlight) return;
+
+      const remainingIds = planSelectedIds.filter((id) => !planDoneIds.has(id));
+      if (!remainingIds.length) return;
+
+      const byId = new Map(latestZonesList.map((z) => [z.id, z]));
+      let triggerZone = null;
+      for (const pid of remainingIds) {
+        const z = byId.get(pid);
+        if (!z || !z.online) continue;
+        const prev = planWatchSnapshot[pid];
+        if (!prev) {
+          planWatchSnapshot[pid] = { count: z.count, level: z.level, percent: z.percent, online: true };
+          continue;
+        }
+        const gotBusyLevel = (prev.level === "low" && (z.level === "medium" || z.level === "high"))
+                          || (prev.level === "medium" && z.level === "high");
+        const countJumped = (z.count - prev.count) >= 2 && z.percent >= 50;
+        if (gotBusyLevel || countJumped) {
+          triggerZone = z;
+          break;
+        }
+      }
+      if (!triggerZone) return;
+
+      planReplanInFlight = true;
+      planWatchSnapshot = snapshotZones(latestZonesList);
+      const reqId = ++planRequestSeq;
+      try {
+        const prevOrder = (currentPlan.order || []).filter((id) => !planDoneIds.has(id));
+        const res = await fetch("/api/plan", {
+          method: "POST",
+          cache: "no-store",
+          headers: { "Content-Type": "application/json" },
+          body: JSON.stringify({ places: remainingIds, trigger_zones: [triggerZone.id] }),
+        });
+        if (res.ok && reqId === planRequestSeq) {
+          const updated = await res.json();
+          if (reqId === planRequestSeq) {
+            for (const stop of updated.stops || []) planDoneIds.delete(stop.id);
+            renderVisitPlan(updated);
+            if (window.SmartWait) {
+              const newStops = updated.stops || [];
+              const orderChanged = newStops.length && prevOrder.length && newStops[0].id !== prevOrder[0];
+              if (orderChanged) {
+                const savedTxt = updated.minutes_saved >= 1 ? ` (saves ~${Math.round(updated.minutes_saved)} min)` : "";
+                window.SmartWait.notify(`${triggerZone.name} got busy (${triggerZone.count}/${triggerZone.capacity}). Go to ${newStops[0].name} first${savedTxt}!`);
+              } else {
+                window.SmartWait.notify(`${triggerZone.name} got busy (${triggerZone.count}/${triggerZone.capacity}) \u2014 timeline updated.`);
+              }
+            }
+          }
+        }
+      } catch (e) { /* try again on next poll */ }
+      planReplanInFlight = false;
+    };
+
+    for (const chip of document.querySelectorAll("[data-quick-prompt]")) {
+      chip.addEventListener("click", () => {
+        const input = document.getElementById("ask-input");
+        input.value = chip.dataset.quickPrompt;
+        document.getElementById("ask-form").dispatchEvent(new Event("submit", { cancelable: true }));
+      });
+    }
+
+    const askSection = document.querySelector(".ask");
+    document.getElementById("ask-form").addEventListener("submit", async (event) => {
+      event.preventDefault();
+      const input = document.getElementById("ask-input");
+      const button = document.getElementById("ask-button");
+      const question = input.value.trim();
+      if (!question) return;
+      button.disabled = true;
+      if (askSection) askSection.classList.add("is-thinking");
+      showAnswer("Thinking...", "");
+      try {
+        const controller = new AbortController();
+        const timer = setTimeout(() => controller.abort(), 30000);
+        const response = await fetch("/api/ask", {
+          method: "POST",
+          cache: "no-store",
+          headers: { "Content-Type": "application/json" },
+          body: JSON.stringify({ question: question }),
+          signal: controller.signal
+        });
+        clearTimeout(timer);
+        const data = await response.json();
+        showAnswer(data.answer, data.source, data.note);
+        if (data.plan) showVisitPlan(data.plan);
+        if (data.watch_zone && window.SmartWait) {
+          window.SmartWait.add(data.watch_zone, data.watch_zone_name);
+        }
+      } catch (error) {
+        showAnswer("Couldn't reach the Smart Campus server.", "");
+      }
+      if (askSection) askSection.classList.remove("is-thinking");
+      button.disabled = false;
+    });
+
+    // Voice Orb: tap the microphone to open the centered Voice Orb, tap orb to stop & send, then hear Bella reply.
+    const micButton = document.getElementById("mic-button");
+    const voiceOverlay = document.getElementById("voice-overlay");
+    const voiceOrb = document.getElementById("voice-orb");
+    const voiceStatus = document.getElementById("voice-status");
+    const voiceTranscript = document.getElementById("voice-transcript");
+    const voiceReply = document.getElementById("voice-reply");
+    const voiceFallbackNote = document.getElementById("voice-fallback-note");
+    const voiceAgain = document.getElementById("voice-again");
+    const voiceClose = document.getElementById("voice-close");
+    const voiceDone = document.getElementById("voice-done");
+
+    let recorder = null, activeStream = null, chunks = [], stopTimer = null, voiceController = null;
+    let voiceRunId = 0;
+    const MIC_SVG = micButton.innerHTML;
+    const STOP_SVG = '<svg viewBox="0 0 24 24" fill="currentColor" aria-hidden="true"><rect x="6" y="6" width="12" height="12" rx="2"></rect></svg>';
+
+    function setOrbState(state, statusText) {
+      voiceOrb.dataset.state = state;
+      voiceStatus.textContent = statusText;
+      voiceOrb.setAttribute("aria-label", state === "listening" ? "Tap orb to stop and send" : "Tap orb to ask again");
+    }
+
+    function showVoiceNote(note) {
+      if (note && !voiceOverlay.classList.contains("hidden")) {
+        voiceFallbackNote.textContent = note;
+        voiceFallbackNote.classList.remove("hidden");
+      } else {
+        voiceFallbackNote.classList.add("hidden");
+      }
+    }
+    window.onVoiceFallbackNote = showVoiceNote;
+
+    function stopRecordingQuietly() {
+      clearTimeout(stopTimer);
+      stopTimer = null;
+      if (recorder && recorder.state === "recording") {
+        recorder.ondataavailable = null;
+        recorder.onstop = null;
+        try { recorder.stop(); } catch (e) {}
+      }
+      if (activeStream) {
+        activeStream.getTracks().forEach((track) => track.stop());
+        activeStream = null;
+      }
+      recorder = null;
+      micButton.classList.remove("recording");
+      micButton.innerHTML = MIC_SVG;
+    }
+
+    function closeVoiceOrb() {
+      voiceRunId++;
+      stopRecordingQuietly();
+      if (voiceController) { voiceController.abort(); voiceController = null; }
+      stopSpeaking();
+      voiceOverlay.classList.add("hidden");
+    }
+
+    async function startVoiceOrb() {
+      const myRun = ++voiceRunId;
+      stopRecordingQuietly();
+      if (voiceController) { voiceController.abort(); voiceController = null; }
+      stopSpeaking();
+
+      voiceOverlay.classList.remove("hidden");
+      voiceTranscript.classList.add("hidden");
+      voiceTranscript.textContent = "";
+      voiceReply.classList.add("hidden");
+      voiceReply.textContent = "";
+      voiceFallbackNote.classList.add("hidden");
+      voiceAgain.classList.add("hidden");
+
+      if (!navigator.mediaDevices || !navigator.mediaDevices.getUserMedia) {
+        const isHttpPhone = !window.isSecureContext;
+        const msg = isHttpPhone
+          ? "Mobile browsers block website mics over plain http:// links. Tap Close, tap the Ask box, and use your iPhone/phone keyboard's built-in mic button (or type) — Bella will still read answers aloud when you tap 🔊!"
+          : "Voice recording is not available in this browser. Tap Close and type your question above!";
+        setOrbState("done", isHttpPhone ? "Use Keyboard Mic on Phone" : "Voice unavailable here");
+        voiceReply.textContent = msg;
+        voiceReply.classList.remove("hidden");
+        showAnswer(msg, "");
+        return;
+      }
+
+      setOrbState("listening", "Listening... tap orb to send");
+
+      let stream;
+      try {
+        stream = await navigator.mediaDevices.getUserMedia({ audio: true });
+      } catch (error) {
+        if (myRun !== voiceRunId) return;
+        const msg = "Microphone blocked. Allow microphone access for this page (icon in the address bar), then try again.";
+        setOrbState("error", "Microphone access needed");
+        voiceReply.textContent = msg;
+        voiceReply.classList.remove("hidden");
+        voiceAgain.classList.remove("hidden");
+        showAnswer(msg, "");
+        return;
+      }
+
+      if (myRun !== voiceRunId) {
+        stream.getTracks().forEach((track) => track.stop());
+        return;
+      }
+
+      activeStream = stream;
+      chunks = [];
+      recorder = new MediaRecorder(stream);
+      recorder.ondataavailable = (e) => { if (e.data.size) chunks.push(e.data); };
+      recorder.onstop = async () => {
+        clearTimeout(stopTimer);
+        stopTimer = null;
+        if (activeStream) {
+          activeStream.getTracks().forEach((track) => track.stop());
+          activeStream = null;
+        }
+        micButton.classList.remove("recording");
+        micButton.innerHTML = MIC_SVG;
+        if (myRun !== voiceRunId) return;
+
+        setOrbState("thinking", "{{ assistant_name }} is thinking...");
+        showAnswer("Listening to your question...", "");
+
+        const form = new FormData();
+        form.append("audio", new Blob(chunks, { type: (recorder && recorder.mimeType) || "audio/webm" }), "question.webm");
+        recorder = null;
+
+        try {
+          voiceController = new AbortController();
+          const reqTimer = setTimeout(() => voiceController && voiceController.abort(), 45000);
+          const response = await fetch("/api/voice", { method: "POST", body: form, signal: voiceController.signal });
+          clearTimeout(reqTimer);
+          voiceController = null;
+          if (myRun !== voiceRunId) return;
+
+          const data = await response.json();
+          document.getElementById("ask-input").value = data.question || "";
+          showAnswer(data.answer, data.source, data.note);
+          if (data.plan) showVisitPlan(data.plan);
+          showVoiceNote(data.note);
+          if (data.watch_zone && window.SmartWait) {
+            window.SmartWait.add(data.watch_zone, data.watch_zone_name);
+          }
+
+          if (data.question) {
+            voiceTranscript.textContent = "You: " + data.question;
+            voiceTranscript.classList.remove("hidden");
+            voiceReply.textContent = data.answer;
+            voiceReply.classList.remove("hidden");
+            voiceAgain.classList.remove("hidden");
+            await speak(data.answer, (state) => {
+              if (myRun !== voiceRunId) return;
+              if (state === "speaking") {
+                setOrbState("speaking", "{{ assistant_name }} is speaking...");
+              } else if (state === "done") {
+                setOrbState("done", "Tap the orb or Ask again");
+              }
+            });
+          } else {
+            setOrbState("done", "Didn't catch that — tap Ask again");
+            voiceReply.textContent = data.answer;
+            voiceReply.classList.remove("hidden");
+            voiceAgain.classList.remove("hidden");
+          }
+        } catch (error) {
+          voiceController = null;
+          if (myRun !== voiceRunId) return;
+          const errMsg = "Couldn't reach the Smart Campus server.";
+          setOrbState("error", "Connection issue");
+          voiceReply.textContent = errMsg;
+          voiceReply.classList.remove("hidden");
+          voiceAgain.classList.remove("hidden");
+          showAnswer(errMsg, "");
+        }
+      };
+
+      recorder.start();
+      micButton.classList.add("recording");
+      micButton.innerHTML = STOP_SVG;
+      stopTimer = setTimeout(() => { if (recorder && recorder.state === "recording") recorder.stop(); }, 15000);
+    }
+
+    micButton.addEventListener("click", () => {
+      if (recorder && recorder.state === "recording") { recorder.stop(); return; }
+      startVoiceOrb();
+    });
+
+    if (!window.isSecureContext) {
+      const phoneTip = "On your phone: tap the Ask box and use your keyboard's mic key (or type) to ask {{ assistant_name }} — then tap 🔊 to listen!";
+      document.querySelectorAll(".ask-note").forEach((el) => { el.textContent = phoneTip; });
+      micButton.title = "Voice orb works on the laptop screen (on phones, use your keyboard mic in the Ask box)";
+    }
+
+    voiceOrb.addEventListener("click", () => {
+      const state = voiceOrb.dataset.state;
+      if (state === "listening" && recorder && recorder.state === "recording") {
+        recorder.stop();
+      } else if (state === "speaking") {
+        stopSpeaking();
+        setOrbState("done", "Tap the orb or Ask again");
+      } else if (state === "done" || state === "error") {
+        startVoiceOrb();
+      }
+    });
+
+    voiceAgain.addEventListener("click", startVoiceOrb);
+    voiceClose.addEventListener("click", closeVoiceOrb);
+    voiceDone.addEventListener("click", closeVoiceOrb);
+    voiceOverlay.addEventListener("click", (e) => {
+      if (e.target === voiceOverlay) closeVoiceOrb();
+    });
+    // Phone link QR code (laptop-only)
+    const phoneLinkBtn = document.getElementById("phone-link-btn");
+    const qrOverlay = document.getElementById("qr-overlay");
+    document.addEventListener("keydown", (e) => {
+      if (e.key === "Escape" && !voiceOverlay.classList.contains("hidden")) closeVoiceOrb();
+      if (e.key === "Escape" && qrOverlay && !qrOverlay.classList.contains("hidden")) qrOverlay.classList.add("hidden");
+    });
+
+    if (phoneLinkBtn && qrOverlay) {
+      const qrImg = document.getElementById("qr-img");
+      const qrUrl = document.getElementById("qr-url");
+      const qrNote = document.getElementById("qr-note");
+      const closeQr = () => qrOverlay.classList.add("hidden");
+      document.getElementById("qr-close").addEventListener("click", closeQr);
+      document.getElementById("qr-done").addEventListener("click", closeQr);
+      qrOverlay.addEventListener("click", (e) => { if (e.target === qrOverlay) closeQr(); });
+
+      phoneLinkBtn.addEventListener("click", async () => {
+        qrUrl.textContent = "Finding Wi-Fi address...";
+        qrNote.textContent = "Point your phone camera at this QR code while on the same Wi-Fi or hotspot.";
+        qrOverlay.classList.remove("hidden");
+        try {
+          const response = await fetch("/api/qr", { cache: "no-store" });
+          const data = await response.json();
+          qrImg.src = data.qr_uri || "";
+          qrUrl.textContent = data.url || "";
+          if (!data.wifi_ready) {
+            qrNote.textContent = "Connect this laptop to Wi-Fi or your phone hotspot, then tap Phone link again for the shareable link.";
+          }
+        } catch (error) {
+          qrUrl.textContent = "Could not load phone link.";
+        }
+      });
+    }
+  </script>
+</body>
+</html>

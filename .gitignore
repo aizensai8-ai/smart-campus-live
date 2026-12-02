@@ -1,0 +1,8 @@
+venv/
+.env
+*.pt
+__pycache__/
+crowd_history.db*
+*.db*
+models/
+notices_*.json

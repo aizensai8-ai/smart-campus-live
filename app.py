@@ -1,0 +1,385 @@
+"""
+app.py - the "brain" of the Smart Campus Live website.
+
+Run it with:  python app.py              (campus theme: settings.json)
+         or:  python app.py hospital     (hospital theme: settings_hospital.json)
+Then open:    http://localhost:8000
+
+It reads settings.json, starts one AI camera worker per place (from detector.py),
+and serves the website:
+  /                 -> the dashboard page (templates/index.html + static/style.css)
+  /api/status       -> live numbers for every place, as data (the page asks for this every second)
+  /video/<place-id> -> the live blurred video for one place
+  /api/history/<place-id> -> crowd over the last hours + usual quietest/busiest hour
+  /api/ask          -> "Ask Bella": answers a typed question using live data + campus_info.txt
+  /api/voice        -> same, but for a spoken question (turned into text on this laptop by voice.py)
+  /api/speak        -> an answer read aloud in Gemini's Leda voice (tts.py)
+"""
+
+import asyncio
+import json
+import os
+import socket
+import sys
+import time
+from contextlib import asynccontextmanager
+from pathlib import Path
+
+import uvicorn
+import segno
+from dotenv import load_dotenv
+from fastapi import FastAPI, File, HTTPException, Request, UploadFile
+from fastapi.responses import Response, StreamingResponse
+from fastapi.staticfiles import StaticFiles
+from fastapi.templating import Jinja2Templates
+from pydantic import BaseModel
+
+BASE_DIR = Path(__file__).resolve().parent
+os.chdir(BASE_DIR)                       # So the model file and video files are always found
+
+import ask                              # noqa: E402  (imported after changing folder on purpose)
+import esp32_alert                      # noqa: E402
+import history                          # noqa: E402
+import kokoro_tts                       # noqa: E402
+import notices                          # noqa: E402
+import planner                          # noqa: E402
+import tts                              # noqa: E402
+import voice                            # noqa: E402
+from detector import Zone                # noqa: E402
+
+# Theme: "python app.py" uses settings.json, "python app.py hospital" uses settings_hospital.json, and so on
+THEME = sys.argv[1].strip().lower() if len(sys.argv) > 1 else ""
+SETTINGS_FILE = BASE_DIR / (f"settings_{THEME}.json" if THEME else "settings.json")
+if not SETTINGS_FILE.exists():
+    raise SystemExit(f"Settings file not found: {SETTINGS_FILE.name}")
+SETTINGS = json.loads(SETTINGS_FILE.read_text(encoding="utf-8"))
+SETTINGS.setdefault("privacy_mode", True)
+history.use_file(BASE_DIR / SETTINGS.get("history_file", "crowd_history.db"))
+notices.use_file(BASE_DIR / (f"notices_{THEME}.json" if THEME else "notices_campus.json"))
+
+# Private details (camera logins, later the Gemini key) live in the .env file, which never goes to GitHub.
+# In settings.json, write them as ${NAME} and they get filled in here.
+load_dotenv(BASE_DIR / ".env")
+for zone_settings in SETTINGS["zones"]:
+    if isinstance(zone_settings["source"], str):
+        zone_settings["source"] = os.path.expandvars(zone_settings["source"])
+        if "${" in zone_settings["source"]:
+            print(f"[{zone_settings['name']}] Camera login missing - check the .env file.")
+zones = {}                               # place id -> Zone worker
+recorder = None                          # saves crowd history once a minute
+server = None                            # the web server itself (set at the bottom of this file)
+
+
+@asynccontextmanager
+async def lifespan(app):
+    global recorder
+    # When the website starts: start one AI worker per place, plus the history recorder
+    for zone_settings in SETTINGS["zones"]:
+        zone = Zone(zone_settings, SETTINGS)
+        zones[zone.id] = zone
+        zone.start()
+    history.setup()                      # Make sure the history table exists before anyone asks for it
+    recorder = history.Recorder(zones, save_every_seconds=int(SETTINGS.get("history_save_seconds", 60)))
+    recorder.start()
+    voice.preload(SETTINGS.get("voice_model", "small"))
+    kokoro_tts.preload()
+    yield
+    # When the website stops: stop the workers and release the cameras
+    recorder.stop()
+    for zone in zones.values():
+        zone.stop()
+
+
+app = FastAPI(title=SETTINGS.get("site_name", "Smart Campus Live"), lifespan=lifespan)
+app.mount("/static", StaticFiles(directory=BASE_DIR / "static"), name="static")
+templates = Jinja2Templates(directory=BASE_DIR / "templates")
+
+
+def _is_local_request(request: Request):
+    return request.client is not None and request.client.host in ("127.0.0.1", "::1")
+
+
+_debug_counts = {}  # In-memory live count overrides for local testing (cleared on restart; never written to disk)
+
+
+class _DebugZoneView:
+    def __init__(self, base_zone, override_count):
+        self._base = base_zone
+        self._override = override_count
+
+    def status(self):
+        st = dict(self._base.status())
+        count = max(0, int(self._override))
+        cap = max(int(st.get("capacity", 1)), 1)
+        pct = round(100 * count / cap)
+        if st.get("spot_mode"):
+            level = "high" if count > 0 else "low"
+        elif pct < 40:
+            level = "low"
+        elif pct < 75:
+            level = "medium"
+        else:
+            level = "high"
+        st.update({"count": count, "percent": pct, "level": level, "online": True})
+        return st
+
+
+def _zones_view():
+    if not _debug_counts:
+        return zones
+    return {
+        zid: (_DebugZoneView(z, _debug_counts[zid]) if zid in _debug_counts else z)
+        for zid, z in zones.items()
+    }
+
+
+@app.get("/")
+async def dashboard(request: Request):
+    is_local = _is_local_request(request)
+    view_zones = _zones_view()
+    return templates.TemplateResponse(request, "index.html", {
+        "site_name": SETTINGS.get("site_name", "Smart Campus Live"),
+        "tagline": SETTINGS.get("tagline", "Know before you go"),
+        "assistant_name": SETTINGS.get("assistant_name", "Bella"),
+        "ask_example": SETTINGS.get("ask_example", "Is the library busy right now?"),
+        "zones": [zone.status() for zone in view_zones.values()],
+        "privacy_mode": bool(SETTINGS.get("privacy_mode", True)),
+        "ghost_view": bool(SETTINGS.get("ghost_view", False)) if is_local else True,
+        "notices": notices.list_notices(),
+        "is_local": is_local,
+    })
+
+
+@app.get("/api/status")
+async def status(request: Request):
+    is_local = _is_local_request(request)
+    view_zones = _zones_view()
+    places = [zone.status() for zone in view_zones.values()]
+    return {
+        "site_name": SETTINGS.get("site_name", "Smart Campus Live"),
+        "total_people": sum(place["count"] for place in places if place["online"]),
+        "privacy_mode": bool(SETTINGS.get("privacy_mode", True)),
+        "ghost_view": bool(SETTINGS.get("ghost_view", False)) if is_local else True,
+        "is_local": is_local,
+        "privacy_proof": {
+            "policy": "No photos or faces are ever saved, by design.",
+            "cloud_bytes": ask.cloud_bytes_sent(),
+        },
+        "time": time.strftime("%H:%M:%S"),
+        "zones": places,
+    }
+
+
+@app.get("/api/history/{zone_id}")
+def zone_history(zone_id: str, hours: float = 3):
+    zone = zones.get(zone_id)
+    if zone is None:
+        raise HTTPException(status_code=404, detail="Unknown place")
+    return history.summary(zone_id, zone.capacity, min(max(hours, 0.5), 24))
+
+
+class Question(BaseModel):
+    question: str
+
+
+@app.post("/api/ask")
+def ask_campus(q: Question):
+    return ask.answer(q.question, _zones_view(), SETTINGS)
+
+
+class PlanRequest(BaseModel):
+    places: list[str] = []
+    trigger_zones: list[str] = []
+
+
+@app.post("/api/plan")
+def compute_visit_plan(req: PlanRequest):
+    return planner.plan_visit(req.places, _zones_view(), SETTINGS, trigger_zones=req.trigger_zones)
+
+
+@app.post("/debug/set_count")
+def debug_set_count(zone: str, n: int, request: Request):
+    if not _is_local_request(request):
+        raise HTTPException(status_code=403, detail="Debug endpoint can only be used on the laptop itself")
+    if not bool(SETTINGS.get("planner", {}).get("debug_endpoint", True)):
+        raise HTTPException(status_code=403, detail="Debug endpoint is disabled")
+    if zone not in zones:
+        raise HTTPException(status_code=404, detail="Unknown place")
+    _debug_counts[zone] = max(0, int(n))
+    return {"zone": zone, "count": _debug_counts[zone]}
+
+
+@app.post("/api/voice")
+def voice_question(audio: UploadFile = File(...)):
+    try:
+        question = voice.transcribe(
+            audio.file.read(10_000_000),
+            SETTINGS.get("voice_model", "small"),
+        )
+    except Exception as error:
+        print(f"[Voice] Could not understand the recording: {type(error).__name__}: {str(error)[:200]}")
+        question = ""
+    if not question:
+        return {"question": "", "source": "none",
+                "answer": "I couldn't hear a question. Please try again, a little closer to the microphone."}
+    result = ask.answer(question, _zones_view(), SETTINGS)
+    result["question"] = question
+    return result
+
+
+class PrivacyRequest(BaseModel):
+    on: bool
+
+
+@app.post("/api/privacy")
+def set_privacy(change: PrivacyRequest, request: Request):
+    # Only someone sitting at THIS laptop may switch Privacy mode (not phones on the Wi-Fi)
+    if not _is_local_request(request):
+        raise HTTPException(status_code=403, detail="Privacy mode can only be changed on the laptop itself")
+    SETTINGS["privacy_mode"] = change.on
+    print(f"[Privacy] Privacy mode turned {'ON - nothing leaves this laptop' if change.on else 'OFF - Gemini is used'}")
+    return {"privacy_mode": change.on}
+
+
+@app.post("/api/ghost")
+def set_ghost(change: PrivacyRequest, request: Request):
+    if not _is_local_request(request):
+        raise HTTPException(status_code=403, detail="Ghost view can only be changed on the laptop itself")
+    SETTINGS["ghost_view"] = change.on
+    print(f"[Privacy] Ghost view turned {'ON - 0 human pixels shown' if change.on else 'OFF - blurred view shown'}")
+    return {"ghost_view": change.on}
+
+
+@app.get("/api/qr")
+def phone_qr(request: Request):
+    if not _is_local_request(request):
+        raise HTTPException(status_code=403, detail="Phone QR code is only available on the laptop itself")
+    port = int(SETTINGS.get("port", 8000))
+    address = this_laptops_address()
+    wifi_ready = bool(address and not address.startswith("127."))
+    url = f"http://{address}:{port}" if wifi_ready else f"http://localhost:{port}"
+    qr_uri = segno.make(url).svg_data_uri(scale=6, border=2, dark="#141413", light="#ffffff")
+    return {"url": url, "wifi_ready": wifi_ready, "qr_uri": qr_uri}
+
+
+class NoticeRequest(BaseModel):
+    text: str
+
+
+@app.get("/api/notices")
+def get_notices(request: Request):
+    return {"notices": notices.list_notices(), "is_local": _is_local_request(request)}
+
+
+@app.post("/api/notices")
+def post_notice(item: NoticeRequest, request: Request):
+    if not _is_local_request(request):
+        raise HTTPException(status_code=403, detail="Staff notices can only be posted on the laptop itself")
+    created = notices.add_notice(item.text)
+    if not created:
+        raise HTTPException(status_code=400, detail="Notice text cannot be empty")
+    return {"notice": created, "notices": notices.list_notices()}
+
+
+@app.delete("/api/notices/{notice_id}")
+def remove_notice(notice_id: str, request: Request):
+    if not _is_local_request(request):
+        raise HTTPException(status_code=403, detail="Staff notices can only be removed on the laptop itself")
+    if not notices.delete_notice(notice_id):
+        raise HTTPException(status_code=404, detail="Notice not found")
+    return {"notices": notices.list_notices()}
+
+
+class SpeakRequest(BaseModel):
+    text: str
+
+
+@app.post("/api/speak")
+def speak_answer(request: SpeakRequest):
+    try:
+        audio, note = tts.speak_result(request.text, SETTINGS)
+    except Exception as error:
+        print(f"[Voice] Server voice not available, offline browser voice used instead: {type(error).__name__}: {str(error)[:150]}")
+        audio, note = None, None
+    headers = {"X-Fallback-Note": note} if note else {}
+    if note:
+        print(f"[Voice] {note} (audio={'Kokoro' if audio else 'none'})")
+    if not audio:
+        raise HTTPException(status_code=503, detail="Voice not available", headers=headers)
+    return Response(content=audio, media_type="audio/wav", headers=headers)
+
+
+@app.post("/api/alert")
+def trigger_alert(request: Request):
+    if not _is_local_request(request):
+        raise HTTPException(status_code=403, detail="The ESP32 alert can only be triggered on the laptop itself")
+    sent = esp32_alert.trigger_smart_wait_alert(port=SETTINGS.get("esp32_port") or esp32_alert.DEFAULT_PORT)
+    return {"status": "ok" if sent else "esp32_not_connected"}
+
+
+@app.get("/video/{zone_id}")
+async def video(zone_id: str, request: Request):
+    zone = zones.get(zone_id)
+    if zone is None:
+        raise HTTPException(status_code=404, detail="Unknown place")
+    ghost_only = not _is_local_request(request)
+
+    async def pictures():
+        # Stream laptop at ~15 FPS; limit non-local Wi-Fi clients to 8 FPS to avoid saturating local Wi-Fi.
+        interval = 1 / 8 if ghost_only else 1 / 15
+        while server is None or not server.should_exit:
+            yield b"--frame\r\nContent-Type: image/jpeg\r\n\r\n" + zone.get_jpeg(ghost_only=ghost_only) + b"\r\n"
+            await asyncio.sleep(interval)
+
+    return StreamingResponse(pictures(), media_type="multipart/x-mixed-replace; boundary=frame")
+
+
+def _is_usable_lan_ip(ip):
+    return bool(ip) and not ip.startswith(("127.", "169.254."))
+
+
+def this_laptops_address():
+    """Finds this laptop's LAN/hotspot IPv4 address (even on offline phone hotspots)."""
+    for target in (("8.8.8.8", 80), ("10.255.255.254", 1), ("192.168.0.1", 1)):
+        try:
+            with socket.socket(socket.AF_INET, socket.SOCK_DGRAM) as s:
+                s.connect(target)   # No data is sent; picks active Wi-Fi / hotspot adapter
+                address = s.getsockname()[0]
+            if _is_usable_lan_ip(address):
+                return address
+        except OSError:
+            pass
+    try:
+        candidates = sorted({
+            info[4][0]
+            for info in socket.getaddrinfo(socket.gethostname(), None, socket.AF_INET)
+            if _is_usable_lan_ip(info[4][0])
+        })
+        if candidates:
+            return candidates[0]
+    except OSError:
+        pass
+    return None
+
+
+if __name__ == "__main__":
+    port = int(SETTINGS.get("port", 8000))
+    print(f"\nTheme: {SETTINGS.get('site_name')}  (settings file: {SETTINGS_FILE.name})")
+    print(f"Open on this laptop:          http://localhost:{port}")
+    address = this_laptops_address()
+    if address:
+        print(f"Open on phones (same Wi-Fi):  http://{address}:{port}")
+    print("To stop: click here and press Ctrl + C\n")
+    server = uvicorn.Server(uvicorn.Config(app, host="0.0.0.0", port=port,
+                                           timeout_graceful_shutdown=3, log_level="warning"))
+    try:
+        server.run()
+    except KeyboardInterrupt:
+        pass
+    finally:
+        if recorder:
+            recorder.stop()
+        for zone in zones.values():
+            zone.stop()
+        print("\nStopped cleanly.")
+        os._exit(0)

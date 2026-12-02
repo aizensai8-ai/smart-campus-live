@@ -1,0 +1,20 @@
+# Install GPU PyTorch first (never plain "pip install torch"):
+#   pip install torch torchvision --index-url https://download.pytorch.org/whl/cu132
+
+fastapi
+uvicorn
+jinja2
+python-dotenv
+python-multipart
+opencv-python
+numpy
+ultralytics
+faster-whisper
+av
+google-genai
+kokoro-onnx
+onnxruntime
+espeakng-loader
+phonemizer
+segno
+pyserial

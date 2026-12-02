@@ -1,0 +1,85 @@
+{
+  "site_name": "Smart Hospital Live",
+  "tagline": "Shorter waits, calmer visits",
+  "assistant_name": "Bella",
+  "ask_example": "Is the OPD crowded right now?",
+  "info_file": "hospital_info.txt",
+  "history_file": "hospital_history.db",
+  "model": "yolo26n.pt",
+  "confidence": 0.5,
+  "blur_people": true,
+  "ghost_view": false,
+  "port": 8000,
+  "privacy_mode": true,
+  "local_model": "qwen3.5:0.8b",
+  "ollama_url": "http://127.0.0.1:11434",
+  "gemini_model": "gemini-3.5-flash-lite",
+  "voice_model": "small",
+  "tts_enabled": true,
+  "tts_model": "gemini-3.8-flash-lite-tts",
+  "tts_voice": "Leda",
+  "planner": {
+    "debug_endpoint": true
+  },
+  "zones": [
+    {
+      "id": "opd",
+      "name": "OPD Waiting Area",
+      "source": 0,
+      "capacity": 20,
+      "min_person_height": 0.05,
+      "minutes_per_person": 3.5,
+      "service_minutes": 8,
+      "open_hours": "09:00-13:00, 16:00-18:00",
+      "walk_minutes": {"_default": 2, "registration": 1, "pharmacy": 3, "lab": 2, "billing": 3},
+      "after": ["registration"]
+    },
+    {
+      "id": "pharmacy",
+      "name": "Pharmacy Queue",
+      "source": "http://${CAMERA_USER}:${CAMERA_PASSWORD}@CAMERA_IP:8081/live.flv",
+      "capacity": 10,
+      "min_person_height": 0.05,
+      "minutes_per_person": 2.0,
+      "service_minutes": 4,
+      "open_hours": "00:00-24:00",
+      "walk_minutes": {"_default": 2, "opd": 3, "registration": 2, "lab": 2, "billing": 1},
+      "after": ["opd"]
+    }
+  ],
+  "visit_places": [
+    {
+      "id": "registration",
+      "name": "Registration Counter",
+      "minutes_per_person": 1.0,
+      "default_wait_minutes": 3,
+      "service_minutes": 3,
+      "open_hours": "08:30-13:00, 15:30-18:00",
+      "walk_minutes": {"_default": 2, "opd": 1, "pharmacy": 2, "lab": 2, "billing": 2},
+      "after": [],
+      "keywords": ["registration", "register", "token", "tokens", "reception", "checkin", "check in"]
+    },
+    {
+      "id": "lab",
+      "name": "Laboratory & X-Ray",
+      "minutes_per_person": 2.5,
+      "default_wait_minutes": 5,
+      "service_minutes": 10,
+      "open_hours": "07:00-19:00",
+      "walk_minutes": {"_default": 2, "opd": 2, "registration": 2, "pharmacy": 2, "billing": 2},
+      "after": [],
+      "keywords": ["lab", "laboratory", "blood", "test", "tests", "xray", "x-ray", "scan", "scans"]
+    },
+    {
+      "id": "billing",
+      "name": "Billing Counter",
+      "minutes_per_person": 1.5,
+      "default_wait_minutes": 3,
+      "service_minutes": 4,
+      "open_hours": "08:00-20:00",
+      "walk_minutes": {"_default": 2, "pharmacy": 1, "opd": 3, "registration": 2, "lab": 2},
+      "after": [],
+      "keywords": ["billing", "bill", "pay", "fee", "fees", "payment", "insurance", "cashless"]
+    }
+  ]
+}

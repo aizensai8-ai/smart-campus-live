@@ -1,0 +1,619 @@
+"""
+ask.py - "Ask Bella", the help desk of Smart Campus Live.
+
+When someone types or says a question, this file collects:
+  1. the live crowd numbers for every place (from the cameras),
+  2. each place's usual quietest / busiest hour (from history.py),
+  3. the college's or hospital's own information (info_file in settings),
+then asks an AI to answer in English:
+  - Privacy mode ON: a small AI running on THIS laptop through Ollama. Nothing leaves the laptop.
+  - Privacy mode OFF: Gemini (online), falling back automatically to Ollama on any limit,
+    timeout, or connection error (with a 2-minute cooldown).
+"""
+
+import json
+import os
+import re
+import threading
+import time
+import urllib.request
+from pathlib import Path
+
+import history
+import notices
+import planner
+
+BASE_DIR = Path(__file__).resolve().parent
+
+# Words that mean the same thing as a section's topic, so "food" finds the CANTEEN section, etc.
+SAME_MEANING = {
+    "canteen": "canteen cafeteria food eat lunch snack tea coffee meal hungry stationery stationary",
+    "library": "library book books read study borrow return digital journal",
+    "transport": "transport bus buses route pickup travel kgf bangarpet mulbagal malur chintamani whitefield hosakote narsapura srinivasapura",
+    "placements": "placement placements job jobs company companies recruit recruiter salary package internship training",
+    "sports": "sports sport ground cricket football volleyball kabaddi throwball chess carrom yoga play game",
+    "hostel": "hostel stay room mess warden",
+    "contact": "contact phone number call email fee fees pay payment office bank",
+    "medical": "medical doctor sick health emergency ambulance first aid",
+    "timings": "time timing timings start reach late lunch break",
+    "finding": "where location floor block building office principal hod department lab seminar auditorium xerox photocopy print way stationery stationary",
+    # Hospital theme
+    "opd": "opd outpatient consultation doctor appointment checkup",
+    "doctors": "doctor doctors specialist timing timings available consultant",
+    "pharmacy": "pharmacy medicine medicines medical shop chemist prescription tablet tablets",
+    "visiting": "visiting visitor visitors visit hours patient ward",
+    "emergency": "emergency casualty accident ambulance urgent",
+    "billing": "billing bill fees pay payment insurance cashless counter",
+    "departments": "department departments ward wards floor wing lab laboratory scan xray x-ray",
+}
+PLAN_ZONE_EXTRA_WORDS = {
+    "canteen": "canteen cafeteria food eat lunch snack tea coffee meal hungry",
+    "library": "library book books read study borrow return",
+    "opd": "opd outpatient consultation doctor checkup appointment",
+    "pharmacy": "pharmacy medicine medicines prescription tablet tablets chemist",
+}
+STRICT_PLAN_PHRASES = (
+    "plan my visit", "plan visit", "visit plan", "best order", "what order", "which first", "fastest way", "errands",
+)
+PLAN_TRIGGER_PHRASES = STRICT_PLAN_PHRASES + (
+    "i need to", "i have to", "i want to", "need to visit", "want to visit",
+)
+PLAN_ACTION_WORDS = ("pay", "return", "borrow", "get", "eat", "lunch", "buy", "grab", "visit", "see", "consult", "register", "take")
+FAQ_ONLY_RE = re.compile(r"\b(what are|what is|when does|when do|timings?|hours|where is|routes?|rules?)\b")
+STOP_WORDS = set(
+    "the a an is are was were be been being to of in on at for and or but if as by from with into onto over under "
+    "after before between out off up down all both each few more most other some such than then too very just also "
+    "what when where which who whom whose why how does do did done can could will would should shall may might must "
+    "i my me we our us you your he his him she her it its they them their this that these those there here any about "
+    "tell please now new has have had not yes no one two three get got".split()
+)
+
+GEMINI_COOLDOWN_SECONDS = 120
+ANSWER_CACHE_TTL_SECONDS = 4.0
+_cooldown_lock = threading.Lock()
+_cache_lock = threading.Lock()
+_gemini_paused_until = 0.0
+_cloud_bytes_sent = 0
+_answer_cache = {}       # cache_key -> (expires_at_monotonic, response_dict)
+_inflight_requests = {}  # cache_key -> threading.Event for single-flight coalescing
+
+
+def clear_answer_cache():
+    """Clears in-memory Q&A TTL cache (used by tests or forced refreshes)."""
+    with _cache_lock:
+        _answer_cache.clear()
+
+
+def add_cloud_bytes(text):
+    global _cloud_bytes_sent
+    if text:
+        with _cooldown_lock:
+            _cloud_bytes_sent += len(text.encode("utf-8"))
+
+
+def cloud_bytes_sent():
+    with _cooldown_lock:
+        return _cloud_bytes_sent
+
+
+def is_gemini_paused():
+    with _cooldown_lock:
+        return time.time() < _gemini_paused_until
+
+
+def pause_gemini():
+    global _gemini_paused_until
+    with _cooldown_lock:
+        _gemini_paused_until = time.time() + GEMINI_COOLDOWN_SECONDS
+
+
+def is_limit_error(error):
+    msg = str(error).lower()
+    return "429" in msg or "resource_exhausted" in msg or "quota" in msg or "rate limit" in msg
+
+
+ALERT_VERBS = ("tell me when", "let me know when", "notify", "alert", "remind", "ping me", "inform me")
+QUIET_WORDS = ("quiet", "not busy", "less crowded", "free", "empty", "crowd drops", "below 30")
+ZONE_ALIASES = {
+    "library": ("library",),
+    "canteen": ("canteen", "cafeteria"),
+    "opd": ("opd",),
+    "pharmacy": ("pharmacy", "chemist", "medicine"),
+}
+
+
+def detect_watch_intent(question, zones):
+    """Returns zone_id if the user is asking to be alerted when a place becomes quiet."""
+    low = (question or "").lower()
+    wants_alert = (
+        any(v in low for v in ALERT_VERBS) and any(q in low for q in QUIET_WORDS)
+    ) or ("when" in low and any(q in low for q in QUIET_WORDS)) or ("quiet" in low and "alert" in low)
+    if not wants_alert:
+        return None
+    for zid, zone in zones.items():
+        aliases = set(ZONE_ALIASES.get(zid.lower(), ())) | {zid.lower(), zone.status()["name"].lower()}
+        if any(a in low for a in aliases):
+            return zid
+    if len(zones) == 1:
+        return next(iter(zones))
+    return None
+
+
+def info_file(settings):
+    return BASE_DIR / settings.get("info_file", "campus_info.txt")
+
+
+def info_sections(settings):
+    """Splits the info file into sections. A section starts at a line whose title is in CAPITALS."""
+    path = info_file(settings)
+    if not path.exists():
+        return []
+    sections, title, lines = [], "", []
+    for line in path.read_text(encoding="utf-8").splitlines():
+        stripped = line.strip()
+        head = stripped.split("(")[0].strip()                # e.g. "LIBRARY (Central Library)" -> "LIBRARY"
+        is_heading = bool(head) and not stripped.startswith("-") and head == head.upper() and any(c.isalpha() for c in head)
+        if is_heading:
+            if lines:
+                sections.append((title, "\n".join(lines)))
+            title, lines = stripped, [line]
+        elif stripped:
+            lines.append(line)
+    if lines:
+        sections.append((title, "\n".join(lines)))
+    return sections
+
+
+def relevant_info(question, settings, how_many=2):
+    """Picks only the sections that match the question, so the on-laptop AI reads less and answers faster."""
+    words = {w.strip("?.,!'\"").lower() for w in question.split()}
+    words = {w for w in words if len(w) > 2 and w not in STOP_WORDS}
+    scored = []
+    for title, text in info_sections(settings):
+        section_words = set(text.lower().replace(",", " ").replace(".", " ").replace(":", " ").split())
+        for topic, extra in SAME_MEANING.items():
+            if topic in title.lower() or topic[:5] in title.lower():
+                section_words |= set(extra.split())
+        score = len(words & section_words)
+        if any(w in title.lower() for w in words):
+            score += 5
+        scored.append((score, title, text))
+    ranked = [item for item in sorted(scored, key=lambda x: -x[0]) if item[0] > 0]
+    if ranked:
+        title_hits = sum(1 for score, title, text in ranked if score >= 5)
+        limit = 1 if title_hits == 1 else how_many           # Single clear topic match: send only that 1 section
+        picked = [text for score, title, text in ranked[:limit]]
+    else:                                                       # Nothing matched: give the general sections
+        picked = [text for score, title, text in scored[:2]]
+    return "\n\n".join(picked)
+
+
+LEVEL_WORDS = {"low": "not busy", "medium": "getting busy", "high": "crowded", "offline": "camera offline"}
+
+
+def live_crowd_text(zones):
+    """Turns the live numbers and history into plain sentences the AI can read."""
+    lines = []
+    for zone in zones.values():
+        s = zone.status()
+        if not s["online"]:
+            lines.append(f"- {s['name']}: camera offline right now, no live count")
+        elif s.get("spot_mode"):
+            state = "Occupied" if s["count"] > 0 else "Available / Empty"
+            lines.append(f"- {s['name']}: {state} (for {s.get('spot_minutes', 0)} min)")
+        else:
+            lines.append(f"- {s['name']}: {s['count']} of {s['capacity']} people "
+                         f"({s['percent']}% full, {LEVEL_WORDS[s['level']]})")
+        past = history.summary(s["id"], s["capacity"], 3)
+        if past["quietest"]:
+            lines.append(f"  (usually quietest around {past['quietest']}, busiest around {past['busiest']})")
+    return "\n".join(lines)
+
+
+def ask_local_ai(prompt, settings):
+    """Asks the small AI running on this laptop (Ollama). Nothing leaves the laptop."""
+    body = json.dumps({
+        "model": settings.get("local_model", "qwen3.5:0.8b"),
+        "messages": [{"role": "user", "content": prompt}],
+        "think": False,                      # Short help-desk answers: skip long "thinking"
+        "stream": False,
+        "options": {"temperature": 0.1},     # Calm, factual answers
+    }).encode("utf-8")
+    request = urllib.request.Request(settings.get("ollama_url", "http://127.0.0.1:11434") + "/api/chat",
+                                     data=body, headers={"Content-Type": "application/json"})
+    with urllib.request.urlopen(request, timeout=25) as response:   # Never hang "Thinking..." forever if Ollama stalls
+        return json.loads(response.read())["message"]["content"]
+
+
+def ask_gemini(prompt, key, settings):
+    """Asks Gemini online. Only the prompt text (question + head-counts + campus info) is sent."""
+    from google import genai
+    from google.genai import types
+    # Wait at most 25 seconds with no retries so limit errors fall back offline right away
+    add_cloud_bytes(prompt)
+    client = genai.Client(
+        api_key=key,
+        http_options=types.HttpOptions(
+            timeout=25_000,
+            retry_options=types.HttpRetryOptions(attempts=1),
+        ),
+    )
+    response = client.models.generate_content(
+        model=settings.get("gemini_model", "gemini-3.5-flash-lite"),
+        contents=prompt,
+        config=types.GenerateContentConfig(
+            thinking_config=types.ThinkingConfig(thinking_level=types.ThinkingLevel.LOW)),
+    )
+    return response.text
+
+
+def _mentions_zone(question, zones):
+    low = (question or "").lower()
+    for zid, zone in zones.items():
+        if zid.lower() in low or zone.status()["name"].lower() in low:
+            return True
+    return False
+
+
+def _build_prompt(question, zones, settings, campus_info, detected_watch=None, notice_first=False, is_local=False):
+    assistant_name = settings.get("assistant_name", "Bella")
+    site_name = settings.get("site_name", "Smart Campus Live")
+    desk = "reception" if "hospital" in site_name.lower() else "front office"
+    zone_ids = ", ".join(zones.keys()) if zones else "none"
+
+    if detected_watch and detected_watch in zones:
+        zname = zones[detected_watch].status()["name"]
+        alert_rule = f"- Quiet alert for {zname} is already set. Confirm in 1 friendly sentence."
+    else:
+        alert_rule = (f'- If asked "is X busy?", give the live count and usual quietest hour. '
+                      f'If asked to be alerted when quiet, start reply with [ALERT:zone_id] from ({zone_ids}).')
+
+    notices_block = f"Today's live staff notices:\n{notices.prompt_text()}"
+    include_crowd = (not notice_first) or _mentions_zone(question, zones)
+    crowd_text = live_crowd_text(zones) if include_crowd else "None"
+
+    if is_local:
+        return f"""You are {assistant_name}, the help desk for {site_name}.
+
+LIVE CROWD NUMBERS (right now):
+{crowd_text}
+
+FACTS & NOTICES:
+{notices_block}
+{campus_info}
+
+RULES (follow strictly):
+1. Answer ONLY using the LIVE CROWD NUMBERS and FACTS & NOTICES above.
+2. If the answer is NOT in the facts above, say: "I do not know, please ask the {desk}."
+3. NEVER guess, invent, or say "check online" or "visit the website".
+4. For medical emergencies, tell them to go to Emergency or call 108 / 112 immediately.
+{alert_rule}
+5. Reply in 1 or 2 short English sentences. Do not mention your name unless asked.
+
+Question: {question}
+Answer:"""
+
+    # Online mode (Gemini) retains full context
+    context_block = f"Live crowd right now ({time.strftime('%A %I:%M %p')}):\n{crowd_text}\n\nFacts:\n{campus_info}\n\n{notices_block}"
+    return f"""You are {assistant_name}, the help desk for {site_name}.
+
+{context_block}
+
+Rules (follow strictly):
+1. Answer ONLY from Live crowd, Today's live staff notices, and Facts above. If missing, say you do not know and suggest asking the {desk}. Never guess or say "check online".
+2. Permanent notices override Facts. Temporary notices apply only to that day.
+3. For medical emergencies, tell them to go to Emergency or call 108 / 112 immediately.
+{alert_rule}
+4. Reply in 1 or 2 short, direct sentences.
+
+Question: {question}"""
+
+
+def _extract_watch_zone(text, detected_zone, zones):
+    match = re.search(r"\[ALERT:([a-zA-Z0-9_-]+)\]", text or "")
+    ai_zone = match.group(1) if match and match.group(1) in zones else None
+    clean = re.sub(r"\[ALERT:[^\]]*\]\s*", "", text or "").strip()
+    watch = detected_zone or ai_zone
+    return clean, watch
+
+
+TODAY_REASON_WORDS = ("today", "why", "late", "delay", "delayed", "early", "change", "changed", "cancel", "cancelled", "happening", "gathered", "so many people", "rush", "crowd", "crowded", "busy")
+
+
+NORMAL_WORDS = ("normal", "normally", "usual", "usually", "general", "generally", "regular", "regularly", "everyday", "every day", "always", "standard")
+TEMPORARY_NOTICE_WORDS = ("today", "tomorrow", "tonight", "this morning", "this afternoon", "this evening")
+STATIC_DETAIL_WORDS = ("routes", "route", "pickup", "address", "phone", "number", "email", "website", "syllabus", "volumes", "titles", "borrow")
+NOTICE_IGNORE_WORDS = STOP_WORDS | {"college", "campus", "time", "timings", "timing", "open", "opens", "close", "closes", "closed", "day", "days", "sir", "madam", "mam"}
+
+
+def _is_temporary_notice(text):
+    low = (text or "").lower()
+    if any(word in low for word in TEMPORARY_NOTICE_WORDS):
+        return True
+    return bool(re.search(r"\b\d{1,2}(st|nd|rd|th)\b", low))
+
+
+def _notice_tokens(text):
+    tokens = set(re.findall(r"[a-z0-9]+", (text or "").lower()))
+    expanded = set(tokens)
+    for tok in tokens:
+        if len(tok) >= 4 and tok.endswith("es"):
+            expanded.add(tok[:-2])
+        if len(tok) >= 4 and tok.endswith("s"):
+            expanded.add(tok[:-1])
+    return expanded
+
+
+def _asks_about_today_notice(question):
+    low = (question or "").lower()
+    items = notices.list_notices()
+    if not items:
+        return False
+    asking_normal = any(word in low for word in NORMAL_WORDS)
+    if asking_normal:
+        # Temporary "today/tomorrow/date" notices must NOT hide normal Facts when asked what's usual/normal
+        items = [item for item in items if not _is_temporary_notice(item.get("text", ""))]
+        if not items:
+            return False
+    elif any(word in low for word in TODAY_REASON_WORDS):
+        return True
+    q_tokens = _notice_tokens(low)
+    if any(w in STATIC_DETAIL_WORDS for w in q_tokens):
+        return False
+    notice_tokens = _notice_tokens(" ".join(item.get("text", "") for item in items))
+    return any(len(w) >= 3 and w not in NOTICE_IGNORE_WORDS and w in notice_tokens for w in q_tokens)
+
+
+def match_visit_places(question, settings):
+    """Matches visit places in the exact order they appear in the user's question."""
+    low = (question or "").lower()
+    places = planner.all_places(settings)
+    hits = []
+    for pid, cfg in places.items():
+        terms = {pid.lower(), cfg.get("name", "").lower()}
+        terms.update(PLAN_ZONE_EXTRA_WORDS.get(pid, "").split())
+        terms.update(str(k).lower() for k in cfg.get("keywords", []))
+        if pid in SAME_MEANING and pid not in PLAN_ZONE_EXTRA_WORDS:
+            terms.update(SAME_MEANING[pid].split())
+        earliest = None
+        for term in terms:
+            term = term.strip()
+            if len(term) < 2:
+                continue
+            m = re.search(rf"\b{re.escape(term)}\b", low)
+            if m and (earliest is None or m.start() < earliest):
+                earliest = m.start()
+        if earliest is not None:
+            hits.append((earliest, pid))
+    hits.sort(key=lambda item: item[0])
+    return [pid for _, pid in hits]
+
+
+def is_plan_request(question, matched_places):
+    """Detects multi-stop visit planning requests while letting normal FAQ timings questions pass."""
+    low = (question or "").lower()
+    if any(phrase in low for phrase in STRICT_PLAN_PHRASES):
+        return True
+    if not matched_places:
+        return False
+    q_tokens = _notice_tokens(low)
+    has_action = any(w in q_tokens for w in PLAN_ACTION_WORDS)
+    if len(matched_places) == 1:
+        return any(phrase in low for phrase in PLAN_TRIGGER_PHRASES) and not FAQ_ONLY_RE.search(low)
+    if FAQ_ONLY_RE.search(low) and not (has_action or any(phrase in low for phrase in PLAN_TRIGGER_PHRASES)):
+        return False
+    return True
+
+
+def _build_plan_phrase_prompt(question, plan, settings):
+    assistant_name = settings.get("assistant_name", "Bella")
+    return f"""You are {assistant_name}, a helpful campus/hospital desk assistant.
+The planner already calculated the exact visit plan below.
+Phrase this computed result cleanly in 1 or 2 short, friendly English sentences.
+Rules: keep the exact stop order and numbers unchanged, do NOT invent extra times or stops, and do NOT start with your name.
+
+Visitor said: {question}
+Computed plan: {plan['summary_text']}"""
+
+
+def _run_ai_prompt(online_prompt, local_prompt, privacy_mode, key, settings):
+    """Dispatches a prompt through Privacy mode (local) or Gemini with automatic offline fallback."""
+    assistant_name = settings.get("assistant_name", "Bella")
+    text = source = note = None
+    if privacy_mode:
+        try:
+            text = ask_local_ai(local_prompt, settings)
+            source = "local"
+        except Exception as error:
+            print(f"[Ask {assistant_name}] on-laptop AI not reachable: {type(error).__name__}: {str(error)[:200]}")
+        return text, source, note
+
+    need_fallback = is_gemini_paused() or not key
+    if not need_fallback:
+        try:
+            text = ask_gemini(online_prompt, key, settings)
+            source = "gemini"
+        except Exception as error:
+            print(f"[Ask {assistant_name}] Gemini failed: {type(error).__name__}: {str(error)[:200]}")
+            if is_limit_error(error):
+                pause_gemini()
+            need_fallback = True
+    if need_fallback:
+        note = "Online limit reached, answered offline." if key else "Gemini key missing, answered offline."
+        try:
+            text = ask_local_ai(local_prompt, settings)
+            source = "local"
+        except Exception as error:
+            print(f"[Ask {assistant_name}] Offline fallback AI not reachable: {type(error).__name__}: {str(error)[:200]}")
+    return text, source, note
+
+
+def _format_plan_template(plan):
+    """Formats the computed plan deterministically into the locked three-slot template."""
+    stops = plan.get("stops") or []
+    if not stops:
+        return plan.get("summary_text", "")
+
+    saved = float(plan.get("minutes_saved", 0.0))
+    first_place = stops[0]["name"]
+    reordered = bool(plan.get("reordered", False))
+    if round(saved, 1) == 0 and not reordered:
+        saved_note = "Your order is already fastest \u2014 0 min saved. I'll keep watching."
+    elif round(saved, 1) == 0 and reordered:
+        saved_note = f"I'm starting you at {first_place} first for a shorter wait \u2014 same total time."
+    else:
+        saved_note = f"{planner.fmt_num(saved)} min saved by visiting {first_place} first."
+
+    order_note = "Plan: " + " \u2192 ".join(s["name"] for s in stops) + "."
+
+    why_note = ""
+    replanned = [
+        s for s in stops
+        if s.get("triggered_replan") and s.get("count_used") is not None and s.get("minutes_per_person", 0) > 0
+    ]
+    if replanned:
+        w = replanned[0]
+        why_note = (
+            f"{w['name']}: {planner.fmt_num(w['count_used'])} people \u00d7 "
+            f"{planner.fmt_num(w['minutes_per_person'])} min = {planner.fmt_num(w['wait_minutes'])} min wait."
+        )
+
+    parts = [saved_note, order_note]
+    if why_note:
+        parts.append(why_note)
+    if plan.get("rule_notes"):
+        parts.append(plan["rule_notes"][0])
+    if plan.get("skipped_closed"):
+        closed_txt = ", ".join(f"{c['name']} ({c['open_hours']})" for c in plan["skipped_closed"])
+        parts.append(f"Skipped closed: {closed_txt}.")
+    return " ".join(parts)
+
+
+def _answer_plan(question, zones, settings, matched_places, privacy_mode=True, key=""):
+    plan = planner.plan_visit(matched_places, zones, settings)
+    plan["matched_places"] = matched_places
+
+    if not plan["stops"] and not plan["skipped_closed"]:
+        return {
+            "answer": plan["summary_text"],
+            "source": "planner",
+            "plan": plan,
+        }
+
+    # Privacy mode always uses the fixed template (no Ollama/Gemini call); optional LLM phrasing is OFF by default.
+    use_llm_phrasing = bool(settings.get("plan_llm_phrasing", False)) and not privacy_mode
+    if not use_llm_phrasing:
+        return {
+            "answer": _format_plan_template(plan),
+            "source": "planner",
+            "plan": plan,
+        }
+
+    prompt = _build_plan_phrase_prompt(question, plan, settings)
+    text, source, note = _run_ai_prompt(prompt, prompt, False, key, settings)
+    if not text:
+        text = _format_plan_template(plan)
+        source = "planner"
+
+    out = {"answer": text, "source": source, "plan": plan}
+    if note:
+        out["note"] = note
+    return out
+
+
+def _status_cache_key(question, zones, settings):
+    normalized_q = " ".join((question or "").lower().split())
+    privacy_mode = bool(settings.get("privacy_mode", True))
+    site_key = (settings.get("site_name", ""), settings.get("info_file", ""), privacy_mode)
+    notices_sig = tuple((n.get("id"), n.get("text")) for n in notices.list_notices())
+    counts_sig = tuple(
+        (zid, bool(s.get("online")), int(s.get("count", 0)))
+        for zid, z in sorted((zones or {}).items())
+        for s in (z.status(),)
+    )
+    return (normalized_q, site_key, notices_sig, counts_sig)
+
+
+def answer(question, zones, settings):
+    question = question.strip()[:300]
+    if not question:
+        return {"answer": "Please type a question.", "source": "none"}
+
+    privacy_mode = bool(settings.get("privacy_mode", True))
+    key = os.environ.get("GEMINI_API_KEY", "").strip()
+    detected_watch = detect_watch_intent(question, zones)
+    matched_places = match_visit_places(question, settings)
+    if not (detected_watch and len(matched_places) <= 1) and is_plan_request(question, matched_places):
+        return _answer_plan(question, zones, settings, matched_places, privacy_mode, key)
+
+    cache_key = _status_cache_key(question, zones, settings)
+    leader_event = None
+    wait_event = None
+    with _cache_lock:
+        now_m = time.monotonic()
+        entry = _answer_cache.get(cache_key)
+        if entry and now_m < entry[0]:
+            return dict(entry[1])
+        if entry:
+            _answer_cache.pop(cache_key, None)
+        wait_event = _inflight_requests.get(cache_key)
+        if wait_event is None:
+            leader_event = threading.Event()
+            _inflight_requests[cache_key] = leader_event
+
+    if wait_event is not None:
+        wait_event.wait(timeout=26.0)
+        with _cache_lock:
+            entry = _answer_cache.get(cache_key)
+            if entry and time.monotonic() < entry[0]:
+                return dict(entry[1])
+        # Leader failed without caching cleanly; compute directly below.
+        with _cache_lock:
+            leader_event = threading.Event()
+            _inflight_requests.setdefault(cache_key, leader_event)
+            if _inflight_requests[cache_key] is not leader_event:
+                leader_event = None
+
+    try:
+        full_path = info_file(settings)
+        notice_first = _asks_about_today_notice(question)
+        local_info = "" if notice_first else relevant_info(question, settings)
+        online_info = full_path.read_text(encoding="utf-8") if full_path.exists() else "(no information file)"
+
+        online_prompt = _build_prompt(question, zones, settings, online_info, detected_watch, False, is_local=False)
+        local_prompt = _build_prompt(question, zones, settings, local_info, detected_watch, notice_first, is_local=True)
+        text, source, note = _run_ai_prompt(online_prompt, local_prompt, privacy_mode, key, settings)
+
+        text, watch_zone = _extract_watch_zone(text, detected_watch, zones)
+        if not text and watch_zone:
+            zname = zones[watch_zone].status()["name"]
+            text = f"Okay, I will alert you when {zname} stays quiet (below 30%) for 15 seconds."
+        if not text:
+            reason = "the on-laptop AI isn't running" if privacy_mode else "Gemini and the on-laptop AI aren't reachable"
+            text = f"Sorry, {reason}. Live crowd right now:\n" + live_crowd_text(zones)
+            source = "offline"
+
+        out = {"answer": text, "source": source}
+        if note:
+            out["note"] = note
+        if watch_zone:
+            out["watch_zone"] = watch_zone
+            out["watch_zone_name"] = zones[watch_zone].status()["name"]
+
+        with _cache_lock:
+            now_m = time.monotonic()
+            if len(_answer_cache) >= 128:
+                expired = [k for k, (exp, _) in _answer_cache.items() if now_m >= exp]
+                for k in expired:
+                    _answer_cache.pop(k, None)
+                if len(_answer_cache) >= 128:
+                    _answer_cache.clear()
+            if source in ("local", "gemini", "offline"):
+                _answer_cache[cache_key] = (now_m + ANSWER_CACHE_TTL_SECONDS, dict(out))
+        return out
+    finally:
+        if leader_event is not None:
+            with _cache_lock:
+                if _inflight_requests.get(cache_key) is leader_event:
+                    _inflight_requests.pop(cache_key, None)
+            leader_event.set()
