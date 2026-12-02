@@ -46,6 +46,7 @@ import planner                          # noqa: E402
 import tts                              # noqa: E402
 import voice                            # noqa: E402
 from detector import Zone                # noqa: E402
+from security import SecurityGuard       # noqa: E402
 
 # Theme: "python app.py" uses settings.json, "python app.py hospital" uses settings_hospital.json, and so on
 THEME = sys.argv[1].strip().lower() if len(sys.argv) > 1 else ""
@@ -90,7 +91,9 @@ async def lifespan(app):
         zone.stop()
 
 
-app = FastAPI(title=SETTINGS.get("site_name", "Smart Campus Live"), lifespan=lifespan)
+app = FastAPI(title=SETTINGS.get("site_name", "Smart Campus Live"), lifespan=lifespan,
+              docs_url=None, redoc_url=None, openapi_url=None)   # no public map of every route
+app.add_middleware(SecurityGuard)
 app.mount("/static", StaticFiles(directory=BASE_DIR / "static"), name="static")
 templates = Jinja2Templates(directory=BASE_DIR / "templates")
 
@@ -184,7 +187,7 @@ class Question(BaseModel):
 
 @app.post("/api/ask")
 def ask_campus(q: Question):
-    return ask.answer(q.question, _zones_view(), SETTINGS)
+    return ask.answer(q.question[:500], _zones_view(), SETTINGS)
 
 
 class PlanRequest(BaseModel):
@@ -194,7 +197,7 @@ class PlanRequest(BaseModel):
 
 @app.post("/api/plan")
 def compute_visit_plan(req: PlanRequest):
-    return planner.plan_visit(req.places, _zones_view(), SETTINGS, trigger_zones=req.trigger_zones)
+    return planner.plan_visit(req.places[:20], _zones_view(), SETTINGS, trigger_zones=req.trigger_zones[:20])
 
 
 @app.post("/debug/set_count")
@@ -297,7 +300,7 @@ class SpeakRequest(BaseModel):
 @app.post("/api/speak")
 def speak_answer(request: SpeakRequest):
     try:
-        audio, note = tts.speak_result(request.text, SETTINGS)
+        audio, note = tts.speak_result(request.text[:1500], SETTINGS)
     except Exception as error:
         print(f"[Voice] Server voice not available, offline browser voice used instead: {type(error).__name__}: {str(error)[:150]}")
         audio, note = None, None

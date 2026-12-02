@@ -35,6 +35,18 @@ Other privacy details:
 - Hugging Face and ONNX Runtime telemetry are switched off in the code; YOLO's is switched off in install step 4.
 - Note: Google's free Gemini tier may use prompts to improve its products. Use Privacy mode for anything sensitive.
 
+## Security
+
+`security.py` sits in front of every request:
+- Only `localhost` or a plain IP address is accepted as the site address (blocks DNS-rebinding tricks).
+- POST/DELETE requests coming from other websites are refused, so a web page open on the laptop can't
+  secretly turn Privacy mode off or change settings.
+- Uploads are size-limited, and each phone can ask the AI at most 30 times per minute.
+- Pages can't be framed by other sites, and the automatic API docs (`/docs`) are switched off.
+
+It runs over plain HTTP on a local network: anyone on the same Wi-Fi can open the dashboard (by design),
+and traffic is not encrypted. Only head-counts and question text travel over it, never video.
+
 ## Install (Windows)
 
 You need: Windows 10/11, **Python 3.13**, and ideally an NVIDIA GPU (tested on an RTX 3050 4 GB).

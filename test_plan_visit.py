@@ -227,13 +227,13 @@ def test_debug_set_count_endpoint():
         planner.plan_visit = lambda ids, z, s, **kw: orig_plan(ids, z, s, now=fixed_now, history_fn=lambda *_: None, trigger_zones=kw.get("trigger_zones"))
 
         # Phone on Wi-Fi must be blocked (403)
-        phone_client = TestClient(app.app, client=("10.0.0.55", 50000))
+        phone_client = TestClient(app.app, base_url="http://localhost:8000", client=("10.0.0.55", 50000))
         r_phone = phone_client.post("/debug/set_count?zone=library&n=8")
         assert r_phone.status_code == 403, r_phone.text
         assert not app._debug_counts
 
         # Local laptop succeeds (in-memory only) and triggers /api/plan re-plan
-        local_client = TestClient(app.app, client=("127.0.0.1", 50000))
+        local_client = TestClient(app.app, base_url="http://localhost:8000", client=("127.0.0.1", 50000))
         r_local = local_client.post("/debug/set_count?zone=library&n=8")
         assert r_local.status_code == 200 and r_local.json() == {"zone": "library", "count": 8}, r_local.text
 
@@ -277,7 +277,7 @@ def test_live_replan_two_cameras():
         fixed_now = datetime.datetime(2026, 11, 29, 11, 0)
         planner.plan_visit = lambda ids, z, s, **kw: orig_plan(ids, z, s, now=fixed_now, history_fn=lambda *_: None, trigger_zones=kw.get("trigger_zones"))
 
-        client = TestClient(app.app, client=("127.0.0.1", 50000))
+        client = TestClient(app.app, base_url="http://localhost:8000", client=("127.0.0.1", 50000))
         r1 = client.post("/api/plan", json={"places": ["canteen", "library"]})
         assert r1.status_code == 200
         d1 = r1.json()

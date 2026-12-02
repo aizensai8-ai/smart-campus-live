@@ -93,8 +93,8 @@ def run_tests():
         app.SETTINGS["ghost_view"] = False  # Laptop shows blurred pixels (Ghost switch OFF)
 
         # Call TestClient WITHOUT "with" so FastAPI lifespan (real cameras/Ollama) never starts.
-        phone = TestClient(app.app, client=("10.0.0.55", 50000))
-        laptop = TestClient(app.app, client=("127.0.0.1", 50000))
+        phone = TestClient(app.app, base_url="http://localhost:8000", client=("10.0.0.55", 50000))
+        laptop = TestClient(app.app, base_url="http://localhost:8000", client=("127.0.0.1", 50000))
         spoof = {"X-Forwarded-For": "127.0.0.1"}
 
         try:
@@ -144,8 +144,8 @@ def run_tests():
             finally:
                 app.this_laptops_address = orig_addr
 
-            # 5. Any external IP (e.g. iPhone on 10.196.x.x hotspot) is strictly locked to ghost_jpeg.
-            iphone = TestClient(app.app, client=("10.0.0.42", 50000))
+            # 5. Any external IP (e.g. iPhone on a 10.x.x.x hotspot) is strictly locked to ghost_jpeg.
+            iphone = TestClient(app.app, base_url="http://localhost:8000", client=("10.0.0.42", 50000))
             iphone_img = read_first_mjpeg_frame(iphone, "/video/library", headers=spoof)
             assert iphone_img[:, :, 0].mean() < 45, f"iPhone received non-ghost frame (blue={iphone_img[:, :, 0].mean():.1f})"
             assert iphone.get("/api/status", headers=spoof).json()["ghost_view"] is True
