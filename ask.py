@@ -679,6 +679,19 @@ def _room_answer(question, settings):
             "citations": [{"label": f"Show on map · {name}, {floor['name']}", "map": True, "room": name}]}
 
 
+def _place_answer(question, settings):
+    """ "Where is the library / canteen / parking?" answered from the campus sketch (campus_map.json), in a fixed
+    sentence, with a "Show on map" chip that opens the campus map with the route from the Main Gate. Same idea as
+    rooms: the small AI wrote things like "park your bike in areas with purified drinking water" from the documents.
+    Questions that ask more than where ("library timings") are not matched and still go to the documents."""
+    data = floor_map.load(settings)
+    place = floor_map.find_place(question, data) if data else None
+    if not place:
+        return None
+    return {"answer": floor_map.place_text(place), "source": "map",
+            "citations": [{"label": f"Show on map · {place['name']}, Campus", "map": True, "room": place["name"]}]}
+
+
 def _desk(settings):
     return "reception" if "hospital" in settings.get("site_name", "").lower() else "front office"
 
@@ -766,7 +779,7 @@ def answer(question, zones, settings):
     live_answer = _live_status_answer(question, zones, detected_watch)
     if live_answer:
         return live_answer
-    room_answer = _room_answer(question, settings)
+    room_answer = _room_answer(question, settings) or _place_answer(question, settings)
     if room_answer:
         return room_answer
 

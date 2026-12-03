@@ -94,3 +94,58 @@
   color: #fff; background: var(--accent); box-shadow: 0 6px 16px -8px rgba(201, 100, 66, 0.7); }
 .citation.citation-map:hover { background: var(--accent-dark); }
 .voice-again.voice-map { background: var(--accent); color: #fff; border-color: var(--accent); }
+
+/* Campus / Main block switch (same dark board as the lift) */
+.fm-views { display: inline-flex; padding: 4px; gap: 4px; border-radius: 999px; background: var(--board); }
+.fm-views button { font: inherit; font-size: 0.86rem; font-weight: 600; padding: 0 14px; height: 36px; border-radius: 999px; border: none;
+  cursor: pointer; color: var(--board-text); background: transparent; transition: background 0.15s; }
+.fm-views button:hover { background: #3a3029; }
+.fm-views button.is-on { background: var(--accent); color: #fff; }
+.floor-map[data-view="campus"] .fm-lift { opacity: 0.55; }
+.floor-map[data-view="campus"] .fm-lift:hover, .floor-map[data-view="campus"] .fm-lift:focus-within { opacity: 1; }
+.floor-map[data-view="campus"] .fm-legend-block, .floor-map[data-view="block"] .fm-legend-campus { display: none; }
+
+/* Campus grounds drawing: sand roads, ink-outlined buildings, the main block in terracotta */
+.fm-road-edge { stroke: #e2d3bb; stroke-width: 17; stroke-linecap: round; }
+.fm-road { stroke: #efe4d1; stroke-width: 13; stroke-linecap: round; }
+.fm-road-mid { stroke: #fffdf8; stroke-width: 1.2; stroke-dasharray: 5 7; }
+.fm-compass circle { fill: #fffdf8; stroke: var(--ink); stroke-width: 1.1; }
+.fm-compass path { fill: var(--accent); }
+.fm-compass text { font-family: var(--font-mono); font-size: 10px; font-weight: 700; fill: var(--ink); }
+.fm-place { cursor: pointer; outline: none; }
+.fm-place rect { stroke: rgba(28, 23, 18, 0.55); stroke-width: 1; transition: fill 0.15s, stroke-width 0.15s; }
+.fm-place[data-kind="building"] rect { fill: #fffdf8; stroke: var(--ink); stroke-width: 1.4; }
+.fm-place[data-kind="block"] rect { fill: rgba(201, 100, 66, 0.16); stroke: var(--accent-dark); stroke-width: 1.8; }
+.fm-place[data-kind="open"] rect { fill: rgba(184, 134, 43, 0.07); stroke-dasharray: 5 4; }
+.fm-place[data-kind="green"] rect { fill: rgba(47, 122, 83, 0.1); stroke: rgba(47, 122, 83, 0.45); }
+.fm-place[data-kind="gate"] rect { fill: var(--board); stroke: var(--board); }
+.fm-tree { fill: rgba(47, 122, 83, 0.32); }
+.fm-place:hover rect, .fm-place:focus-visible rect { stroke-width: 2.4; }
+.fm-place text { pointer-events: none; }
+.fm-place-name { font-family: var(--font-body); font-size: 11.5px; font-weight: 600; fill: var(--ink); }
+.fm-place-caps { font-family: var(--font-mono); font-size: 10px; letter-spacing: 1.6px; fill: #6d6151; }
+.fm-place[data-kind="green"] .fm-place-caps { fill: #2f6a4a; }
+.fm-place[data-kind="gate"] .fm-place-caps { fill: var(--board-text); font-weight: 700; }
+.fm-place-hint { font-family: var(--font-mono); font-size: 8.5px; letter-spacing: 1.4px; fill: var(--accent-dark); }
+.fm-place.is-target rect { fill: var(--accent); stroke: var(--accent-dark); }
+.fm-place.is-target text { fill: #fff; }
+/* Live crowd glow, same colours as the live cards */
+.fm-place[data-level] { --live: var(--offline); }
+.fm-place[data-level="low"] { --live: var(--low); }
+.fm-place[data-level="medium"] { --live: var(--medium); }
+.fm-place[data-level="high"] { --live: var(--high); }
+.fm-place[data-level] rect { stroke: var(--live); stroke-width: 2.2; }
+.fm-place[data-level]:not(.is-target) rect { fill: color-mix(in srgb, var(--live) 9%, #fffdf8); }
+.fm-live-dot { fill: var(--live); }
+.fm-live-halo { fill: var(--live); opacity: 0.22; }
+.fm-live-text { font-family: var(--font-mono); font-size: 8.5px; font-weight: 700; letter-spacing: 1px; fill: var(--live); }
+.fm-place.is-target .fm-live-text { fill: #fff; }
+.fm-legend .k-building { background: #fffdf8; box-shadow: inset 0 0 0 1.5px #f7ecdc; } .fm-legend .k-block { background: #d98e74; }
+.fm-legend .k-green { background: #7fae94; } .fm-legend .k-open { background: transparent; box-shadow: inset 0 0 0 1.5px #b9a993; }
+.fm-legend .k-live { background: var(--low); border-radius: 50%; box-shadow: 0 0 0 3px rgba(47, 122, 83, 0.3); }
+@media (prefers-reduced-motion: no-preference) {
+  .fm-place.is-target rect { animation: fm-glow 1.6s ease-in-out infinite; }
+  .fm-place[data-level]:not([data-level="offline"]) .fm-live-halo { animation: fm-pulse 2s ease-out infinite; transform-box: fill-box; transform-origin: center; }
+}
+@keyframes fm-pulse { 0% { transform: scale(0.6); opacity: 0.45; } 100% { transform: scale(1.5); opacity: 0; } }
+@media (max-width: 900px) { .fm-views { width: 100%; } .fm-views button { flex: 1; } }

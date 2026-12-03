@@ -62,9 +62,57 @@ def check(data):
         on = [f for f in s.get("floors", []) if f in ids]
         stairs.append({"id": str(s.get("id", s["side"])), "name": str(s.get("name", "stairs"))[:40],
                        "side": s["side"], "at": float(at), "floors": on})
-    return {"building": str(data.get("building", "Main block"))[:40],
-            "entrance": str(data.get("entrance", "Main entrance"))[:80],
-            "stairs": stairs, "floors": out_floors}
+    out = {"building": str(data.get("building", "Main block"))[:40],
+           "entrance": str(data.get("entrance", "Main entrance"))[:80],
+           "stairs": stairs, "floors": out_floors}
+    if data.get("grounds"):
+        out["grounds"] = _check_grounds(data["grounds"])
+    return out
+
+
+PLACE_KINDS = {"building", "block", "open", "green", "gate"}
+
+
+def _point(value, what):
+    if (not isinstance(value, list) or len(value) != 2 or not all(isinstance(v, (int, float)) for v in value)
+            or not (0 <= value[0] <= 660 and 0 <= value[1] <= 440)):
+        raise ValueError(f"{what}: must be [x, y] inside the 660 x 440 drawing")
+    return [float(value[0]), float(value[1])]
+
+
+def _check_grounds(grounds):
+    """Campus grounds view: places (buildings, gardens, gates), road points and the roads between them."""
+    nodes = {str(k): _point(v, f"road point {k}") for k, v in (grounds.get("nodes") or {}).items()}
+    roads = []
+    for road in grounds.get("roads", []):
+        if not isinstance(road, list) or len(road) != 2 or road[0] not in nodes or road[1] not in nodes:
+            raise ValueError(f"road {road}: both ends must be names from 'nodes'")
+        roads.append([road[0], road[1]])
+    places, ids = [], set()
+    for p in grounds.get("places", [])[:30]:
+        pid, name = str(p.get("id", "")).strip(), str(p.get("name", "")).strip()
+        if not pid or pid in ids or not name or len(name) > 40:
+            raise ValueError(f"campus place {pid or name!r}: id missing or repeated, or name missing / too long")
+        ids.add(pid)
+        if p.get("kind", "building") not in PLACE_KINDS:
+            raise ValueError(f"{name}: kind must be one of {sorted(PLACE_KINDS)}")
+        box = p.get("box")
+        if (not isinstance(box, list) or len(box) != 4 or not all(isinstance(v, (int, float)) for v in box)
+                or box[2] <= 0 or box[3] <= 0 or box[0] < 0 or box[1] < 0 or box[0] + box[2] > 660 or box[1] + box[3] > 440):
+            raise ValueError(f"{name}: box must be [x, y, width, height] inside the 660 x 440 drawing")
+        if p.get("door") not in nodes:
+            raise ValueError(f"{name}: 'door' must be a name from 'nodes'")
+        place = {"id": pid, "name": name, "kind": p.get("kind", "building"), "box": [float(v) for v in box],
+                 "door": p["door"], "also": [str(a).strip().lower() for a in p.get("also", []) if str(a).strip()][:12],
+                 "where": str(p.get("where", "")).strip()[:120]}
+        for key in ("zone", "say"):
+            if p.get(key):
+                place[key] = str(p[key]).strip()[:60]
+        places.append(place)
+    start = grounds.get("start")
+    if start not in nodes:
+        raise ValueError("grounds 'start' must be a name from 'nodes' (where people walk in)")
+    return {"places": places, "nodes": nodes, "roads": roads, "start": start}
 
 
 # ---------- geometry: the same numbers as static/floormap.js, so Bella names the stairs the map draws ----------
@@ -204,6 +252,43 @@ def _run_at(words, part):
     return -1
 
 
+def _match_score(words, name, also):
+    """How well a room / place name (or one of its nicknames) matches the question words; 0 = no match."""
+    best = 0
+    for i, label in enumerate([name] + list(also)):
+        part = _tokens(label)
+        at = _run_at(words, part)
+        if at < 0:
+            continue
+        left = [w for j, w in enumerate(words) if not at <= j < at + len(part) and w not in _ROUND_WORDS]
+        if len(part) == 1 and not part[0].isdigit() and left:
+            continue                 # "placement office", "exam hall": a different place
+        # longer match wins; its own name beats a nickname; fewer unexplained words wins a tie
+        best = max(best, len(part) + (0.5 if i == 0 else 0) - 0.1 * len(left))
+    return best
+
+
+def find_place(question, data):
+    """The campus place (building, garden, gate) a "where is ..." question asks about, or None."""
+    grounds = (data or {}).get("grounds")
+    if not grounds or not WHERE_RE.search(question or ""):
+        return None
+    words = _tokens(question)
+    girls = bool({"girl", "girls", "ladies", "women", "female"} & set(words))
+    boys = bool({"boy", "boys", "gents", "men", "male"} & set(words))
+    places = [p for p in grounds["places"]                # "girls hostel" must never get the Boys hostel
+              if not (girls and "boys" in p["name"].lower()) and not (boys and "girls" in p["name"].lower())]
+    scored = [(_match_score(words, p["name"], p["also"]), p) for p in places]
+    scored = [s for s in scored if s[0] > 0]
+    return max(scored, key=lambda s: s[0])[1] if scored else None
+
+
+def place_text(place):
+    """Spoken answer from the campus sketch, e.g. "The Parking is just inside the Main Gate, on your left." """
+    say = place.get("say") or "The " + place["name"]
+    return f"{say} is {place['where']}." if place.get("where") else f"{say} is shown on the campus map."
+
+
 def find(question, data):
     """The room a "where is ..." question asks about: {"room", "floor", "others"} or None.
     None when it is not a where-question, no room matches, or a one-word match leaves other words unexplained
@@ -216,17 +301,7 @@ def find(question, data):
     for fi, floor in enumerate(data["floors"]):
         for side in SIDES:
             for room in floor[side]:
-                best = 0
-                for i, label in enumerate([room["name"]] + room["also"]):
-                    part = _tokens(label)
-                    at = _run_at(words, part)
-                    if at < 0:
-                        continue
-                    left = [w for j, w in enumerate(words) if not at <= j < at + len(part) and w not in _ROUND_WORDS]
-                    if len(part) == 1 and not part[0].isdigit() and left:
-                        continue                 # "placement office", "exam hall": a different place
-                    # longer match wins; its own name beats a nickname; fewer unexplained words wins a tie
-                    best = max(best, len(part) + (0.5 if i == 0 else 0) - 0.1 * len(left))
+                best = _match_score(words, room["name"], room["also"])
                 if not best and numbers and any(n in _tokens(room["name"]) for n in numbers):
                     best = 1                     # "room no 305" -> Class 305
                 if best:

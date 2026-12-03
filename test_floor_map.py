@@ -80,12 +80,58 @@ def main():
         assert floor_map.find(question, data) is None, question
     assert "There are also washrooms" in floor_map.answer_text(floor_map.find("where is the toilet", data), data)
 
+    # 4. Campus grounds: valid, mistakes caught, and "where is <building>" finds the right place
+    grounds = data["grounds"]
+    assert grounds["start"] in grounds["nodes"] and all(p["door"] in grounds["nodes"] for p in grounds["places"])
+    linked = {n for road in grounds["roads"] for n in road}
+    assert all(p["door"] in linked for p in grounds["places"]), "every place must be reachable by a road"
+    zones = {p["zone"] for p in grounds["places"] if p.get("zone")}
+    assert zones == {"library", "canteen"}, zones                            # the two live cameras
+    good_place = {"id": "a", "name": "A", "kind": "building", "box": [10, 10, 50, 30], "door": "n1"}
+    good_grounds = {"start": "n1", "nodes": {"n1": [20, 20], "n2": [40, 40]}, "roads": [["n1", "n2"]], "places": [good_place]}
+    room_floor = [{"id": "G", "back": [{"name": "A"}], "front": [{"name": "X"}]}]
+    floor_map.check({"floors": room_floor, "grounds": good_grounds})
+    bad_grounds = [
+        (dict(good_grounds, start="nowhere"), "start"),
+        (dict(good_grounds, roads=[["n1", "n9"]]), "road"),
+        (dict(good_grounds, nodes={"n1": [20, 20], "n2": [900, 40]}), "inside"),
+        (dict(good_grounds, places=[dict(good_place, kind="castle")]), "kind"),
+        (dict(good_grounds, places=[dict(good_place, door="n9")]), "door"),
+        (dict(good_grounds, places=[good_place, good_place]), "repeated"),
+    ]
+    for g, word in bad_grounds:
+        try:
+            floor_map.check({"floors": room_floor, "grounds": g})
+        except ValueError as error:
+            assert word in str(error), (word, error)
+        else:
+            raise AssertionError(f"grounds mistake not caught: {word}")
+    expect_place = {"where is the library": "Civil block / Library", "where is the canteen": "Canteen",
+                    "where is the cafeteria": "Canteen", "where can I park my bike": "Parking",
+                    "where is the boys hostel": "Boys hostel", "how do I get to the mechanical block": "Mechanical block",
+                    "where is the security room": "Security", "where is the back gate": "Back Gate",
+                    "where is the main block": "Main block"}
+    for question, name in expect_place.items():
+        place = floor_map.find_place(question, data)
+        assert place and place["name"] == name, (question, place)
+        assert floor_map.place_text(place).endswith("."), place
+    for question in ("where is the girls hostel", "where is the hostel", "where is the ground floor", "where is lab 208",
+                     "where is the placement office", "is the library busy", "what are the library timings",
+                     "where is the library and what are its timings"):
+        assert floor_map.find_place(question, data) is None, question
+    assert "first floor" in floor_map.place_text(floor_map.find_place("where is the library", data))
+
     import ask
     out = ask._room_answer("Where is Lab 208?", {"floor_map": "campus_map.json"})
     assert out["source"] == "map" and out["citations"][0]["map"] and out["citations"][0]["room"] == "Lab 208", out
     assert ask._room_answer("Where is Lab 208?", {}) is None                 # theme without a map: normal answer path
+    out = ask._place_answer("Where's the canteen?", {"floor_map": "campus_map.json"})
+    assert out["source"] == "map" and out["citations"] == [
+        {"label": "Show on map · Canteen, Campus", "map": True, "room": "Canteen"}], out
+    assert ask._place_answer("Where's the canteen?", {}) is None
+    assert ask._place_answer("What are the library timings?", {"floor_map": "campus_map.json"}) is None
 
-    # 4. The page shows the map (and its data) only when the theme has one
+    # 5. The page shows the map (and its data) only when the theme has one
     saved = app.SETTINGS
     try:
         laptop = TestClient(app.app, base_url="http://localhost:8000", client=("127.0.0.1", 1))
@@ -94,7 +140,7 @@ def main():
         for client in (laptop, phone):
             page = client.get("/").text
             assert 'id="find-room"' in page and 'id="floor-map-data"' in page and "floormap.js" in page, page[:200]
-            assert "Lab 208" in page
+            assert "Lab 208" in page and 'id="fm-views"' in page and "Mango park" in page
         app.SETTINGS = {k: v for k, v in saved.items() if k != "floor_map"}
         page = laptop.get("/").text
         assert 'id="find-room"' not in page and 'id="floor-map-data"' not in page

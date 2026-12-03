@@ -1,5 +1,7 @@
-// floormap.js - the "Find a room" map. Draws each floor of the main block from campus_map.json (sent in the page),
-// lets people search a room or tap one, and draws a dotted walking route from the main entrance / nearest stairs.
+// floormap.js - the "Find a room" map. Draws the campus grounds and each floor of the main block from campus_map.json
+// (sent in the page), lets people search a room or a building or tap one, and draws a dotted walking route: from the
+// Main Gate on the campus view, from the main entrance / nearest stairs inside the main block. Buildings with a live
+// camera (Library, Canteen) glow with the same crowd level as their live card.
 // Plain SVG, no map library, no requests: works offline. Other scripts can call window.FloorMap.show("Lab 208").
 (function () {
   "use strict";
@@ -26,6 +28,8 @@
                       left: "left wing", right: "right wing" };
 
   const lift = document.getElementById("fm-lift");
+  const views = document.getElementById("fm-views");
+  const section = document.getElementById("find-room");
   const input = document.getElementById("fm-search");
   const results = document.getElementById("fm-results");
   const title = document.getElementById("fm-title");
@@ -34,8 +38,11 @@
   const scroller = document.getElementById("fm-scroll");
   const reduceMotion = window.matchMedia && window.matchMedia("(prefers-reduced-motion: reduce)").matches;
 
-  let floorIndex = 0;
-  let target = null;          // {floor: index, name}
+  const GROUNDS = MAP.grounds && MAP.grounds.places && MAP.grounds.places.length ? MAP.grounds : null;
+  const CAMPUS = -1;          // "floor number" used for the campus grounds view
+  let floorIndex = GROUNDS ? CAMPUS : 0;
+  let target = null;          // {floor: index (or CAMPUS), name}
+  let liveNodes = [];
 
   // ---------- geometry ----------
   function layout(floor) {
@@ -113,6 +120,47 @@
     });
     return best && best.stairs;
   }
+  function roadPath(fromId, toId) { // shortest way along the campus roads (Dijkstra over a few dozen points)
+    const nodes = GROUNDS.nodes, next = {}, dist = {}, prev = {}, left = new Set(Object.keys(nodes));
+    GROUNDS.roads.forEach(([a, b]) => { (next[a] = next[a] || []).push(b); (next[b] = next[b] || []).push(a); });
+    left.forEach((k) => { dist[k] = Infinity; });
+    dist[fromId] = 0;
+    while (left.size) {
+      let u = null;
+      left.forEach((k) => { if (u === null || dist[k] < dist[u]) u = k; });
+      if (dist[u] === Infinity || u === toId) break;
+      left.delete(u);
+      (next[u] || []).forEach((v) => {
+        const d = dist[u] + Math.hypot(nodes[u][0] - nodes[v][0], nodes[u][1] - nodes[v][1]);
+        if (d < dist[v]) { dist[v] = d; prev[v] = u; }
+      });
+    }
+    if (!(dist[toId] < Infinity)) return null;
+    const path = [toId];
+    while (path[0] !== fromId) path.unshift(prev[path[0]]);
+    return path.map((k) => nodes[k]);
+  }
+
+  // ---------- live crowd glow (read from the live camera cards the dashboard already keeps up to date) ----------
+  const LIVE_WORDS = { low: "Calm", medium: "Getting busy", high: "Crowded", offline: "Camera offline" };
+  const LIVE_SHORT = { low: "CALM", medium: "BUSY", high: "CROWDED", offline: "OFFLINE" };
+  function liveState(zone) {
+    if (!zone || document.body.classList.contains("live-parked")) return null;      // live cameras switched off
+    const card = document.querySelector(`.card[data-zone="${CSS.escape(zone)}"]`);
+    if (!card) return null;
+    const level = LIVE_WORDS[card.dataset.level] ? card.dataset.level : "offline";
+    const pct = (((card.querySelector(".ring-pct") || {}).textContent || "").match(/\d+\s*%?/) || [""])[0].replace(/\s/g, "");
+    const shown = level !== "offline" && pct ? (pct.endsWith("%") ? pct : pct + "%") : "";
+    return { level, long: LIVE_WORDS[level] + (shown ? ` (${shown} full)` : ""), short: LIVE_SHORT[level] + (shown ? " " + shown : "") };
+  }
+  function syncLive() {
+    liveNodes.forEach(({ g, label, zone }) => {
+      const s = liveState(zone);
+      if (!s) return;
+      if (g.getAttribute("data-level") !== s.level) g.setAttribute("data-level", s.level);
+      if (label.textContent !== s.short) label.textContent = s.short;
+    });
+  }
 
   // ---------- drawing ----------
   function wrap(name, width, charWidth) {
@@ -127,13 +175,88 @@
     return lines.slice(0, 3);
   }
 
+  function drawCampus() {
+    const roads = el("g", { class: "fm-roads", "aria-hidden": "true" });
+    ["fm-road-edge", "fm-road", "fm-road-mid"].forEach((cls) => GROUNDS.roads.forEach(([a, b]) => {
+      const [x1, y1] = GROUNDS.nodes[a], [x2, y2] = GROUNDS.nodes[b];
+      el("line", { x1, y1, x2, y2, class: cls }, roads);
+    }));
+    const compass = el("g", { class: "fm-compass", transform: "translate(622 48)", "aria-hidden": "true" });
+    el("circle", { r: 16 }, compass);
+    el("path", { d: "M0,-11 L4.5,2 L0,-1.5 L-4.5,2 Z" }, compass);
+    el("text", { y: -21, "text-anchor": "middle" }, compass).textContent = "N";
+
+    const order = { green: 0, open: 1, building: 2, block: 2, gate: 3 };
+    [...GROUNDS.places].sort((a, b) => order[a.kind] - order[b.kind]).forEach((p) => {
+      const [x, y, w, h] = p.box, cx = x + w / 2, cy = y + h / 2;
+      const hit = target && target.floor === CAMPUS && target.name === p.name;
+      const g = el("g", { class: "fm-place" + (hit ? " is-target" : ""), "data-kind": p.kind, tabindex: "0", role: "button",
+                          "aria-label": p.kind === "block" ? `${p.name}: open its floor plan` : `${p.name}, campus` });
+      el("rect", { x, y, width: w, height: h, rx: p.kind === "gate" ? h / 2 : 5 }, g);
+      if (p.kind === "green") {         // a few trees, same spots every time, kept clear of the name
+        const count = Math.min(22, Math.floor((w * h) / 1300));
+        const rnd = (n) => { const v = Math.sin(n * 12.9898 + x * 0.37 + y * 0.11) * 43758.5453; return v - Math.floor(v); };
+        for (let i = 0; i < count; i++) {
+          const tx = x + 12 + rnd(i + 1) * (w - 24), ty = y + 12 + rnd(i + 101) * (h - 24);
+          if (Math.abs(tx - cx) < 52 && Math.abs(ty - cy) < 14) continue;
+          el("circle", { cx: tx, cy: ty, r: 3.4, class: "fm-tree" }, g);
+        }
+      }
+      const caps = p.kind === "open" || p.kind === "green" || p.kind === "gate";
+      const lines = wrap(caps ? p.name.toUpperCase() : p.name, w, caps ? 7.6 : 6.4);
+      const live = liveState(p.zone);
+      const shift = live ? -5 : p.kind === "block" ? -6 : 0;
+      lines.forEach((line, i) => {
+        el("text", { x: cx, y: cy + 4 + shift + (i - (lines.length - 1) / 2) * 13, "text-anchor": "middle",
+                     class: caps ? "fm-place-caps" : "fm-place-name" }, g).textContent = line;
+      });
+      if (p.kind === "block") el("text", { x: cx, y: cy + 17, "text-anchor": "middle", class: "fm-place-hint" }, g).textContent = "TAP FOR FLOORS";
+      if (live) {
+        g.setAttribute("data-level", live.level);
+        el("circle", { cx: x + w - 9, cy: y + 9, r: 9, class: "fm-live-halo" }, g);
+        el("circle", { cx: x + w - 9, cy: y + 9, r: 4, class: "fm-live-dot" }, g);
+        const label = el("text", { x: cx, y: y + h - 6, "text-anchor": "middle", class: "fm-live-text" }, g);
+        label.textContent = live.short;
+        liveNodes.push({ g, label, zone: p.zone });
+      }
+      const pick = () => (p.kind === "block" ? openBlock(0) : select(CAMPUS, p.name));
+      g.addEventListener("click", pick);
+      g.addEventListener("keydown", (e) => { if (e.key === "Enter" || e.key === " ") { e.preventDefault(); pick(); } });
+    });
+
+    if (target && target.floor === CAMPUS) {
+      const p = GROUNDS.places.find((q) => q.name === target.name);
+      const pts = p && roadPath(GROUNDS.start, p.door);
+      if (pts && pts.length > 1) {
+        el("polyline", { points: pts.map((q) => q.join(",")).join(" "), class: "fm-route" + (reduceMotion ? "" : " is-moving"), "aria-hidden": "true" });
+        el("circle", { cx: pts[0][0], cy: pts[0][1], r: 5.5, class: "fm-you" });
+        el("circle", { cx: pts[pts.length - 1][0], cy: pts[pts.length - 1][1], r: 6, class: "fm-goal" });
+      }
+    }
+  }
+
   function draw() {
-    const floor = MAP.floors[floorIndex];
     svg.innerHTML = "";
+    liveNodes = [];
     const grid = el("g", { class: "fm-grid" });
     for (let x = 20; x < 660; x += 24) el("line", { x1: x, y1: 0, x2: x, y2: 440 }, grid);
     for (let y = 8; y < 440; y += 24) el("line", { x1: 0, y1: y, x2: 660, y2: y }, grid);
 
+    const campus = floorIndex === CAMPUS;
+    if (section) section.dataset.view = campus ? "campus" : "block";
+    if (views) views.querySelectorAll("button").forEach((b) => {
+      const on = (b.dataset.view === "campus") === campus;
+      b.classList.toggle("is-on", on);
+      b.setAttribute("aria-pressed", on ? "true" : "false");
+    });
+    lift.querySelectorAll("button").forEach((b, i) => {
+      b.classList.toggle("is-on", i === floorIndex);
+      b.setAttribute("aria-pressed", i === floorIndex ? "true" : "false");
+    });
+    svg.setAttribute("aria-label", campus ? "Campus map" : `Floor map of the ${MAP.building}, ${MAP.floors[floorIndex].name}`);
+    if (campus) { drawCampus(); return; }
+
+    const floor = MAP.floors[floorIndex];
     el("rect", { x: X0 + T, y: Y0 + T, width: X1 - X0 - 2 * T, height: Y1 - Y0 - 2 * T, class: "fm-court" });
     el("text", { x: (X0 + X1) / 2, y: (Y0 + Y1) / 2 + 4, class: "fm-court-label", "text-anchor": "middle" }).textContent = "COURTYARD";
 
@@ -200,13 +323,9 @@
         el("circle", { cx: end[0], cy: end[1], r: 6, class: "fm-goal" });
       }
     }
-    lift.querySelectorAll("button").forEach((b, i) => {
-      b.classList.toggle("is-on", i === floorIndex);
-      b.setAttribute("aria-pressed", i === floorIndex ? "true" : "false");
-    });
   }
 
-  // ---------- picking a room ----------
+  // ---------- picking a room or a place ----------
   function clearTarget(heading, note) {
     target = null;
     draw();
@@ -214,18 +333,23 @@
     sub.textContent = note;
     steps.innerHTML = "";
   }
-
-  function select(index, name, jump) {
+  function resetSearch() {          // switching map or floor by hand: an old search would no longer match what is shown
+    input.value = "";
+    results.innerHTML = "";
+  }
+  function openBlock(index) {
+    resetSearch();
     floorIndex = index;
-    target = { floor: index, name };
-    draw();
-    const floor = MAP.floors[index];
-    const room = layout(floor).find((r) => r.name === name);
-    title.textContent = `${name} · ${floor.name}`;
-    sub.textContent = `${MAP.building}, ${SIDE_TEXT[room.side]}.`;
-    const list = [MAP.entrance];
-    if (index > 0 && target.stairs) list.push(`Take the ${target.stairs.name} up to the ${floor.name}`);
-    list.push(`Follow the dotted line to ${name}`);
+    clearTarget(`${MAP.building} · ${MAP.floors[index].name}`, "Tap a room, change floor with the lift buttons, or search a room number.");
+  }
+  function openCampus() {
+    resetSearch();
+    floorIndex = CAMPUS;
+    clearTarget("Campus", "Tap a building or search one. The dotted route starts at the Main Gate." +
+                (GROUNDS.places.some((p) => liveState(p.zone)) ? " Buildings with a live camera show how busy they are." : ""));
+  }
+
+  function fillSteps(list) {
     steps.innerHTML = "";
     list.forEach((text, i) => {
       const li = document.createElement("li");
@@ -235,33 +359,66 @@
       li.append(n, document.createTextNode(text));
       steps.appendChild(li);
     });
-    if (scroller && scroller.scrollWidth > scroller.clientWidth) {     // phones: bring the room into view
-      const frac = (room.x + room.w / 2) / 660;
-      scroller.scrollTo({ left: frac * scroller.scrollWidth - scroller.clientWidth / 2, behavior: reduceMotion || jump ? "auto" : "smooth" });
+  }
+  function scrollToX(x, jump) {     // phones: bring the room / building into view inside the sideways scroller
+    if (scroller && scroller.scrollWidth > scroller.clientWidth) {
+      scroller.scrollTo({ left: (x / 660) * scroller.scrollWidth - scroller.clientWidth / 2, behavior: reduceMotion || jump ? "auto" : "smooth" });
     }
+  }
+
+  function select(index, name, jump) {
+    floorIndex = index;
+    target = { floor: index, name };
+    draw();
+    if (index === CAMPUS) {
+      const p = GROUNDS.places.find((q) => q.name === name);
+      const live = liveState(p.zone);
+      title.textContent = `${name} · Campus`;
+      sub.textContent = (p.where ? p.where.charAt(0).toUpperCase() + p.where.slice(1) + "." : "") + (live ? ` Live now: ${live.long}.` : "");
+      fillSteps(p.door === GROUNDS.start ? ["All the walking routes on this map start here"]
+        : ["Come in by the Main Gate", `Follow the dotted road to the ${name}`]);
+      scrollToX(p.box[0] + p.box[2] / 2, jump);
+      return;
+    }
+    const floor = MAP.floors[index];
+    const room = layout(floor).find((r) => r.name === name);
+    title.textContent = `${name} · ${floor.name}`;
+    sub.textContent = `${MAP.building}, ${SIDE_TEXT[room.side]}.`;
+    const list = GROUNDS ? [`Come in by the Main Gate and walk up the road to the ${MAP.building}`, MAP.entrance] : [MAP.entrance];
+    if (index > 0 && target.stairs) list.push(`Take the ${target.stairs.name} up to the ${floor.name}`);
+    list.push(`Follow the dotted line to ${name}`);
+    fillSteps(list);
+    scrollToX(room.x + room.w / 2, jump);
   }
 
   const squash = (s) => (s || "").toLowerCase().replace(/[^a-z0-9]+/g, "");
   const FILLER = /\b(where|is|the|room|no|number|find|show|me|of|a|an|please|located|location)\b/gi;
+  // 3 = exactly its own name ("lab 208"); 2.5 = exactly a nickname; 2 = a good match; 1 = loose match.
+  // Names with numbers never match loosely, so "lab 208" does not also find "Lab 2".
+  function score(q, name, also) {
+    let best = 0;
+    [name, ...(also || [])].map(squash).forEach((n, i) => {
+      const s = n === q ? (i === 0 ? 3 : 2.5) : n.includes(q) ? 2 : (q.length > 3 && !/\d/.test(n) && q.includes(n) ? 1 : 0);
+      best = Math.max(best, s);
+    });
+    return best;
+  }
   function search(query) {
     const q = squash(query.replace(FILLER, " "));
     if (q.length < 2) return [];
     const found = new Map();
     MAP.floors.forEach((floor, index) => {
       ["back", "front", "left", "right"].forEach((side) => (floor[side] || []).forEach((r) => {
-        const names = [r.name, ...(r.also || [])].map(squash);
-        // 3 = exactly this room's own name ("lab 208"); 2 = a good match (name or nickname); 1 = loose match.
-        // Rooms with numbers never match loosely, so "lab 208" does not also find "Lab 2".
-        let score = 0;
-        names.forEach((n, i) => {
-          const s = n === q ? (i === 0 ? 3 : 2) : n.includes(q) ? 2 : (q.length > 3 && !/\d/.test(n) && q.includes(n) ? 1 : 0);
-          score = Math.max(score, s);
-        });
-        const key = index + "|" + r.name;
-        if (score && (!found.has(key) || found.get(key).score < score)) found.set(key, { floor: index, name: r.name, score });
+        const s = score(q, r.name, r.also), key = index + "|" + r.name;
+        if (s && (!found.has(key) || found.get(key).score < s)) found.set(key, { floor: index, name: r.name, score: s });
       }));
     });
-    return [...found.values()].sort((a, b) => b.score - a.score || a.floor - b.floor).slice(0, 8);   // same match: lower floor first
+    (GROUNDS ? GROUNDS.places : []).forEach((p) => {
+      const s = score(q, p.name, p.also);
+      if (s) found.set("campus|" + p.name, { floor: CAMPUS, name: p.name, score: s });
+    });
+    // Same match: campus first, then the lower floor
+    return [...found.values()].sort((a, b) => b.score - a.score || a.floor - b.floor).slice(0, 8);
   }
 
   function showResults(query, jump) {
@@ -271,16 +428,17 @@
     if (!hits.length) {
       const p = document.createElement("p");
       p.className = "fm-none";
-      p.textContent = `No room called "${query.trim()}" in the ${MAP.building} yet. Try a number like 208, or ask Bella.`;
+      p.textContent = `Nothing called "${query.trim()}" on the map yet. Try a room number like 208, or ask Bella.`;
       results.appendChild(p);
-      clearTarget(`Not in the ${MAP.building}`, "This map shows the rooms of the main block. Ask Bella about other buildings.");
+      clearTarget("Not on the map yet", GROUNDS ? "The map shows the campus buildings and the rooms of the main block. Ask Bella about anything else."
+                                                 : "This map shows the rooms of the main block. Ask Bella about other buildings.");
       return;
     }
     hits.forEach((h, i) => {
       const b = document.createElement("button");
       b.type = "button";
       b.className = "fm-chip" + (i === 0 ? " is-picked" : "");
-      b.textContent = `${h.name} · ${MAP.floors[h.floor].name}`;
+      b.textContent = `${h.name} · ${h.floor === CAMPUS ? "Campus" : MAP.floors[h.floor].name}`;
       b.addEventListener("click", () => {
         results.querySelectorAll(".fm-chip").forEach((c) => c.classList.toggle("is-picked", c === b));
         select(h.floor, h.name);
@@ -297,12 +455,20 @@
     b.textContent = floor.id;
     b.title = floor.name;
     b.setAttribute("aria-label", floor.name);
-    b.addEventListener("click", () => { floorIndex = i; draw(); });
+    b.addEventListener("click", () => (GROUNDS ? openBlock(i) : (floorIndex = i, draw())));
     lift.appendChild(b);
   });
+  if (views) {
+    if (!GROUNDS) views.hidden = true;
+    views.querySelectorAll("button").forEach((b) => b.addEventListener("click", () => {
+      if (b.dataset.view === "campus") openCampus();
+      else openBlock(floorIndex === CAMPUS ? 0 : floorIndex);
+    }));
+  }
   let timer = null;
   input.addEventListener("input", () => { clearTimeout(timer); timer = setTimeout(() => showResults(input.value), 180); });
   input.addEventListener("keydown", (e) => { if (e.key === "Enter") { e.preventDefault(); clearTimeout(timer); showResults(input.value); } });
+  if (GROUNDS && GROUNDS.places.some((p) => p.zone)) setInterval(syncLive, 1500);
 
   window.FloorMap = {
     show(name, jump) {
@@ -314,12 +480,11 @@
     },
   };
 
-  draw();
+  if (GROUNDS) openCampus(); else draw();
   const fromLink = decodeURIComponent((location.hash.match(/^#room=(.+)$/) || [])[1] || "");
-  // A link like /#room=Lab%20208 (for Bella's "Show on map" later) opens the map at that room
+  // A link like /#room=Lab%20208 or /#room=Canteen opens the map at that room or building
   if (fromLink && window.FloorMap.show(fromLink, true)) {
     window.addEventListener("load", () => setTimeout(() => {      // after the browser restores the old scroll spot
-      const section = document.getElementById("find-room");
       const bar = document.querySelector(".topbar");                 // keep the search box clear of the sticky top bar
       const y = section.getBoundingClientRect().top + window.scrollY - (bar ? bar.offsetHeight : 70) - 12;
       window.scrollTo({ top: y });

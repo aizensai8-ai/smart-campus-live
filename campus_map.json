@@ -11,7 +11,7 @@
     {
       "id": "G", "name": "Ground floor",
       "back": [
-        {"name": "Cafe", "type": "special", "size": 0.75, "also": ["cafeteria", "coffee", "snacks"]},
+        {"name": "Cafe", "type": "special", "size": 0.75, "also": ["coffee", "snacks"]},
         {"name": "Lab 4", "type": "lab"},
         {"name": "Lab 5", "type": "lab"},
         {"name": "Boys washroom", "type": "washroom", "size": 0.75, "also": ["washroom", "toilet", "restroom", "bathroom", "gents"]}
@@ -109,5 +109,55 @@
         {"name": "Class 306", "type": "class"}
       ]
     }
-  ]
+  ],
+  "grounds": {
+    "checked": "Copied from the team's campus sketch (Dec 2026). Check on site. 'where' is said as you walk in by the Main Gate.",
+    "start": "gate_main",
+    "places": [
+      {"id": "hostel", "name": "Boys hostel", "kind": "building", "box": [27, 29, 89, 45], "door": "hostel_door",
+       "also": ["boys hostel", "gents hostel"], "where": "at the back-left of the campus, past the playground"},
+      {"id": "civil", "name": "Civil block / Library", "kind": "building", "box": [225, 29, 118, 45], "door": "civil_door", "zone": "library",
+       "also": ["civil block", "library", "central library", "digital library", "new civil block", "civil department"],
+       "say": "The Civil block (with the library)", "where": "at the back of the campus, in the middle. The Central Library and the Digital Library are on its first floor"},
+      {"id": "mech", "name": "Mechanical block", "kind": "building", "box": [426, 29, 111, 45], "door": "mech_door",
+       "also": ["mechanical block", "mech block", "mechanical department"], "where": "at the back-right of the campus"},
+      {"id": "playground", "name": "Playground", "kind": "open", "box": [104, 105, 171, 37], "door": "play_door",
+       "also": ["play ground", "sports ground", "cricket ground", "football field"], "where": "behind the Main block, in front of the Boys hostel"},
+      {"id": "main", "name": "Main block", "kind": "block", "box": [123, 146, 132, 66], "door": "main_door",
+       "also": ["main block", "main building", "main branch", "admin block"], "where": "straight ahead up the Main Gate road"},
+      {"id": "canteen", "name": "Canteen", "kind": "building", "box": [5, 168, 67, 44], "door": "canteen_door", "zone": "canteen",
+       "also": ["cafeteria", "food court"], "where": "on the left (west) side of the campus, beside the Main block"},
+      {"id": "groves", "name": "Mango groves", "kind": "green", "box": [289, 101, 184, 147], "door": "groves_door",
+       "also": ["mango grove", "mango garden"], "where": "in the middle of the campus"},
+      {"id": "prakruthi", "name": "Prakruthi college", "kind": "building", "box": [547, 154, 104, 52], "door": "prak_door",
+       "also": ["prakruthi", "prakruthi block"], "where": "on the right (east) side of the campus, on the Back Gate road"},
+      {"id": "parking", "name": "Parking", "kind": "open", "box": [104, 266, 76, 133], "door": "parking_door",
+       "also": ["bike parking", "car parking", "vehicle parking", "parking area", "park my bike", "park my car", "park my vehicle", "park my scooty", "park bike", "bike stand", "two wheeler parking"], "say": "The parking area", "where": "just inside the Main Gate, on your left"},
+      {"id": "mangopark", "name": "Mango park", "kind": "green", "box": [210, 266, 379, 133], "door": "park_door",
+       "also": [], "where": "the big garden on your right as you come in by the Main Gate"},
+      {"id": "security", "name": "Security", "kind": "building", "box": [202, 323, 67, 29], "door": "security_door",
+       "also": ["security room", "security office", "guard room"], "say": "The Security room", "where": "just inside the Main Gate, on the right of the road"},
+      {"id": "maingate", "name": "Main Gate", "kind": "gate", "box": [137, 403, 103, 24], "door": "gate_main",
+       "also": ["front gate", "entrance gate"], "where": "at the front of the campus"},
+      {"id": "backgate", "name": "Back Gate", "kind": "gate", "box": [547, 403, 104, 24], "door": "gate_back",
+       "also": ["rear gate"], "where": "at the front-right corner of the campus, at the end of the Prakruthi road"}
+    ],
+    "nodes": {
+      "gate_main": [188, 403], "j_sec": [188, 337], "security_door": [202, 337], "j_parking": [188, 300], "parking_door": [180, 300],
+      "j_mid_main": [188, 256], "main_door": [188, 212], "j_canteen": [91, 256], "canteen_turn": [91, 190], "canteen_door": [72, 190],
+      "j_civil_mid": [284, 256], "j_garden": [390, 256], "groves_door": [390, 248], "park_door": [390, 266],
+      "j_mech_mid": [482, 256], "j_prak_mid": [599, 256], "prak_door": [599, 206], "gate_back": [599, 403],
+      "j_civil_top": [284, 94], "civil_door": [284, 74], "j_play": [190, 94], "play_door": [190, 105],
+      "hostel_top": [70, 94], "hostel_door": [70, 74], "j_mech_top": [482, 94], "mech_door": [482, 74]
+    },
+    "roads": [
+      ["gate_main", "j_sec"], ["j_sec", "security_door"], ["j_sec", "j_parking"], ["j_parking", "parking_door"],
+      ["j_parking", "j_mid_main"], ["j_mid_main", "main_door"], ["j_mid_main", "j_canteen"], ["j_canteen", "canteen_turn"],
+      ["canteen_turn", "canteen_door"], ["j_mid_main", "j_civil_mid"], ["j_civil_mid", "j_garden"], ["j_garden", "groves_door"],
+      ["j_garden", "park_door"], ["j_garden", "j_mech_mid"], ["j_mech_mid", "j_prak_mid"], ["j_prak_mid", "prak_door"],
+      ["j_prak_mid", "gate_back"], ["j_civil_mid", "j_civil_top"], ["j_civil_top", "civil_door"], ["j_civil_top", "j_play"],
+      ["j_play", "play_door"], ["j_play", "hostel_top"], ["hostel_top", "hostel_door"], ["j_civil_top", "j_mech_top"],
+      ["j_mech_top", "mech_door"], ["j_mech_top", "j_mech_mid"]
+    ]
+  }
 }

@@ -39,7 +39,7 @@
   <link rel="stylesheet" href="{{ url_for('static', path='style.css') }}?v=20261203z">
   <link rel="stylesheet" href="{{ url_for('static', path='theme.css') }}?v=20261203f3">
   <link rel="stylesheet" href="{{ url_for('static', path='showcase.css') }}?v=20261203z">
-  <link rel="stylesheet" href="{{ url_for('static', path='floormap.css') }}?v=20261204g">
+  <link rel="stylesheet" href="{{ url_for('static', path='floormap.css') }}?v=20261204h">
   <link rel="stylesheet" href="{{ url_for('static', path='vendor/lenis.css') }}?v=1.3.27">
 </head>
 <body class="{{ 'is-private' if privacy_mode else '' }}{{ ' is-ghost' if ghost_view else '' }}{{ ' live-parked' if not live else '' }}">
@@ -313,13 +313,19 @@
         <div class="panel-title-wrap">
           <h2 class="panel-title">Find a room</h2>
         </div>
-        <span class="fm-building">{{ floor_map.building }}</span>
+        <span class="fm-building">{{ "Campus + " + floor_map.building if floor_map.grounds else floor_map.building }}</span>
       </div>
       <div class="fm-controls">
+        {% if floor_map.grounds %}
+        <div class="fm-views" id="fm-views" role="group" aria-label="Choose a map">
+          <button type="button" data-view="campus" class="is-on" aria-pressed="true">Campus</button>
+          <button type="button" data-view="block" aria-pressed="false">{{ floor_map.building }}</button>
+        </div>
+        {% endif %}
         <label class="fm-search-wrap">
           <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" aria-hidden="true"><circle cx="11" cy="11" r="7"/><path d="m20 20-3.5-3.5"/></svg>
           <span class="sr-only">Search a room</span>
-          <input id="fm-search" type="search" maxlength="60" autocomplete="off" placeholder="Search a room: Lab 208, CSE HOD, Principal, washroom">
+          <input id="fm-search" type="search" maxlength="60" autocomplete="off" placeholder="{{ "Search: Library, Canteen, Lab 208, CSE HOD, washroom" if floor_map.grounds else "Search a room: Lab 208, CSE HOD, Principal, washroom" }}">
         </label>
         <div class="fm-lift" id="fm-lift" role="group" aria-label="Choose a floor"><span class="fm-lift-label">FLOOR</span></div>
       </div>
@@ -333,11 +339,18 @@
           <h3 id="fm-title">Search or tap a room</h3>
           <p id="fm-sub">The map shows the walking route from the main entrance and the nearest stairs.</p>
           <ol class="fm-steps" id="fm-steps"></ol>
-          <div class="fm-legend">
+          {% if floor_map.grounds %}
+          <div class="fm-legend fm-legend-campus">
+            <span><i class="k-building"></i>Buildings</span><span><i class="k-block"></i>Main block (tap for floors)</span>
+            <span><i class="k-green"></i>Gardens</span><span><i class="k-open"></i>Open ground</span>
+            <span class="live-only"><i class="k-live"></i>Live crowd (camera)</span>
+          </div>
+          {% endif %}
+          <div class="fm-legend fm-legend-block">
             <span><i class="k-lab"></i>Labs</span><span><i class="k-class"></i>Classrooms</span><span><i class="k-staff"></i>Staff and office</span>
             <span><i class="k-washroom"></i>Washrooms</span><span><i class="k-special"></i>Halls and others</span>
           </div>
-          <div class="fm-note">Drawn from the college floor plan. Spot a mistake? Tell the front office.</div>
+          <div class="fm-note">Drawn from the college plans{{ " (not to scale)" if floor_map.grounds else "" }}. Spot a mistake? Tell the front office.</div>
         </aside>
       </div>
       <script type="application/json" id="floor-map-data">{{ floor_map|tojson }}</script>
@@ -1631,7 +1644,7 @@
     }
   </script>
   <script src="{{ url_for('static', path='map.js') }}?v=20261203z" defer></script>
-  <script src="{{ url_for('static', path='floormap.js') }}?v=20261204g" defer></script>
+  <script src="{{ url_for('static', path='floormap.js') }}?v=20261204h" defer></script>
   <script src="{{ url_for('static', path='vendor/gsap.min.js') }}?v=3.15.1" defer></script>
   <script src="{{ url_for('static', path='vendor/ScrollTrigger.min.js') }}?v=3.15.1" defer></script>
   <script src="{{ url_for('static', path='vendor/SplitText.min.js') }}?v=3.15.1" defer></script>
