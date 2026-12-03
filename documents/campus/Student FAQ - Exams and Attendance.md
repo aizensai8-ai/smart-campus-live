@@ -17,10 +17,14 @@ Source: VTU 2022 Scheme Regulations, page 19 and page 20.
 If you get less than 40% of the CIE (internal) marks in a course, you are not eligible to write the SEE of that course. You can register again and write the SEE after meeting the CIE requirement when the course is offered in the next semester or later.
 Source: VTU 2022 Scheme Regulations, page 22 and page 33.
 
-## How many marks do I need to pass a subject? What are the pass marks?
+## How many marks do I need to pass a subject? What are the pass marks or passing marks (minimum marks to be secured for passing a course)?
 To pass a course you need all three: at least 40% of the CIE (internal) marks, at least 35% of the SEE (semester end exam) marks, and at least 40% of the CIE and SEE marks added together. CIE and SEE each carry a maximum of 50 marks.
 Source: VTU 2022 Scheme Regulations, page 32.
 
-## How much do I need in the final exam (SEE) to pass?
+## How much do I need in internals (CIE) to pass? What are the CIE pass marks or internal pass marks (minimum CIE marks to be secured for passing)?
+You need at least 40% of the maximum CIE (internal) marks in each course. CIE carries a maximum of 50 marks.
+Source: VTU 2022 Scheme Regulations, page 32.
+
+## How much do I need in the final exam (SEE) to pass? What are the SEE pass marks (minimum SEE marks to be secured for passing)?
 You need at least 35% of the maximum SEE marks, and your CIE and SEE marks added together must be at least 40% of the maximum marks.
 Source: VTU 2022 Scheme Regulations, page 32.

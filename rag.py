@@ -399,13 +399,14 @@ def _name_near(text, q_words, window=90):
 # Students say "internals", the VTU rules say "CIE". Each match adds the official words to the search (the AI
 # still sees the student's own question).
 _STUDENT_WORDS = [
-    (re.compile(r"\binternals\b|\binternal (?:marks|exams?|tests?|assessments?)\b", re.I), "CIE marks"),
+    (re.compile(r"\binternals\b|\binternal (?:pass(?:ing)? )?(?:marks|exams?|tests?|assessments?)\b", re.I), "CIE marks"),
     (re.compile(r"\bexternals\b|\bexternal (?:marks|exams?)\b|\b(?:final|semester|university) exams?\b", re.I), "SEE semester end examination"),
     (re.compile(r"\b(?:compulsory|mandatory)\b", re.I), "minimum required"),
     (re.compile(r"\b(?:wear|wearing|clothes|clothing|outfit|uniform|jeans|t-?shirts?|shoes)\b", re.I), "dress code"),
     (re.compile(r"\bhead of (?:the )?(?:college|institute|institution|cbit)\b|\b(?:college|institute) head\b"
                 r"|\bboss\b|\bin charge of (?:the )?college\b", re.I), "Principal"),
     (re.compile(r"\b(?:food|eat|eating|hungry|snacks?|tea|coffee|meals?)\b", re.I), "canteen"),
+    (re.compile(r"\bwardens?\b|\bhostel (?:in ?charge|head|incharge)\b", re.I), "Hostel Administrative Officer"),
     (re.compile(r"\binternals?\b.{0,30}\bout of\b|\bout of\b.{0,30}\binternals?\b", re.I),
      "maximum CIE marks weightage"),
     (re.compile(r"\bpass(?:ing)? marks?\b|\bmarks?\b.{0,25}\bpass\b|\bpass\b.{0,25}\bmarks?\b", re.I),
