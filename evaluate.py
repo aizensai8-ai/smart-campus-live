@@ -89,13 +89,19 @@ def summary(rows):
     }
 
 
-def run(settings, zones=None):
-    """Runs the whole test (takes a minute or two with the local AI). Returns the saved result."""
-    questions = load_questions()
+def _claim(total):
     with _lock:
         if _state["running"]:
-            return None
-        _state.update(running=True, done=0, total=len(questions))
+            return False
+        _state.update(running=True, done=0, total=total)
+        return True
+
+
+def run(settings, zones=None, claimed=False):
+    """Runs the whole test (takes a minute or two with the local AI). Returns the saved result."""
+    questions = load_questions()
+    if not claimed and not _claim(len(questions)):
+        return None
     started = time.time()
     rows = []
     try:
@@ -124,10 +130,9 @@ def run(settings, zones=None):
 
 def start_in_background(settings, zones=None):
     """Starts a run on its own thread; False if one is already running."""
-    with _lock:
-        if _state["running"]:
-            return False
-    threading.Thread(target=run, args=(settings, zones), daemon=True).start()
+    if not _claim(len(load_questions())):       # marked "running" before replying, so the page never sees a gap
+        return False
+    threading.Thread(target=run, args=(settings, zones, True), daemon=True).start()
     return True
 
 

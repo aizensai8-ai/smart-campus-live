@@ -27,6 +27,8 @@ SAFE_HEADERS = [
     (b"x-frame-options", b"DENY"),
     (b"referrer-policy", b"no-referrer"),
 ]
+# Documents may be shown inside our own "cited passage" page (same site only); every other reply: no framing at all.
+DOCUMENT_HEADERS = [h if h[0] != b"x-frame-options" else (b"x-frame-options", b"SAMEORIGIN") for h in SAFE_HEADERS]
 
 
 def _host_name(host_header):
@@ -78,7 +80,8 @@ class SecurityGuard:
 
         async def send_with_headers(message):
             if message["type"] == "http.response.start":
-                message["headers"] = list(message.get("headers", [])) + SAFE_HEADERS
+                extra = DOCUMENT_HEADERS if path.startswith("/documents/") else SAFE_HEADERS
+                message["headers"] = list(message.get("headers", [])) + extra
             await send(message)
 
         return await self.app(scope, receive, send_with_headers)

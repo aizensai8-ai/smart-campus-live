@@ -24,6 +24,7 @@ import sys
 import time
 from contextlib import asynccontextmanager
 from pathlib import Path
+from urllib.parse import quote
 
 import uvicorn
 import segno
@@ -366,6 +367,21 @@ def eval_start(request: Request):
     # No live cameras in the test: every question is answered from the documents only, the same way each time.
     started = evaluate.start_in_background(SETTINGS, {})
     return {"started": started, "progress": evaluate.progress()}
+
+
+@app.get("/cite")
+def cite_page(request: Request, file: str = "", page: int = 1, q: str = ""):
+    # The page a citation opens: the cited lines highlighted on that page, with the original document below.
+    view = rag.page_view(SETTINGS, file, page)
+    if view is None:
+        raise HTTPException(status_code=404, detail="Document page not found")
+    pieces = rag.highlight(view["units"], q[:600])
+    return templates.TemplateResponse(request, "cite.html", {
+        "site_name": SETTINGS.get("site_name", "Smart Campus Live"),
+        "assistant_name": SETTINGS.get("assistant_name", "Bella"),
+        "view": view, "pieces": pieces, "found": any(m for _, m in pieces),
+        "doc_url": "/documents/" + quote(view["file"]) + (f"#page={view['page']}" if view["is_pdf"] else ""),
+    })
 
 
 @app.get("/documents/{name}")

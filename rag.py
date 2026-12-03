@@ -22,6 +22,7 @@ import re
 import threading
 import time
 import urllib.request
+from urllib.parse import quote as quote_url, urlencode
 from pathlib import Path
 
 BASE_DIR = Path(__file__).resolve().parent
@@ -384,14 +385,86 @@ def citations(hits, answer_text):
         if key in seen:
             continue
         seen.add(key)
+        quote = best_quote(h["text"], answer_text)
         item = {"doc": h["doc"], "page": h["page"], "section": h["section"].title() if not h["page"] else "",
-                "label": cite_label(h), "snippet": h["text"][:280], "match": overlap}
+                "label": cite_label(h), "snippet": " ".join(h["text"].split())[:280], "quote": quote, "match": overlap}
         if h.get("file"):
-            item["url"] = f"/documents/{h['file']}" + (f"#page={h['page']}" if h["file"].lower().endswith(".pdf") else "")
+            # Opens our "cited passage" page: the exact lines highlighted on that page, plus the original document
+            item["url"] = "/cite?" + urlencode({"file": h["file"], "page": h["page"] or 1, "q": quote[:300]}, quote_via=quote_url)
         picked.append(item)
         if len(picked) == 3:
             break
     return picked
+
+
+def _units(text):
+    """Cuts passage text into short readable pieces (a sentence or a table row) that can be highlighted."""
+    units, buf = [], []
+    for line in (text or "").splitlines():
+        line = " ".join(line.split())
+        if not line:
+            continue
+        if line[:2] in ("- ", "• ", "* "):     # a bullet point is always its own piece
+            if buf:
+                units.append(" ".join(buf))
+                buf = []
+            line = line[2:]
+        buf.append(line)
+        if re.search(r"[.!?:;]$", line) or sum(len(b) + 1 for b in buf) > 220:
+            units.append(" ".join(buf))
+            buf = []
+    if buf:
+        units.append(" ".join(buf))
+    # PDF lines rarely end a sentence: cut each piece again at full stops so one sentence can be highlighted alone
+    return [part for unit in units for part in re.split(r"(?<=[.!?])\s+(?=[A-Z0-9(])", unit) if part.strip()]
+
+
+def best_quote(text, answer_text):
+    """The 1-2 pieces of a passage that share the most words with the answer (what the answer was built from)."""
+    answer_words = set(_words(answer_text))
+    units = _units(text)
+    if not units:
+        return ""
+    scored = sorted(((len(answer_words & set(_words(u))), i) for i, u in enumerate(units)), key=lambda s: (-s[0], s[1]))
+    best = scored[0][0]
+    picked = [i for score, i in scored[:2] if score and score >= best * 0.6] or [scored[0][1]]
+    return " ".join(units[i] for i in sorted(picked))
+
+
+def page_view(settings, file_name, page):
+    """All the text Bella has for one page of one document, as highlightable pieces. None if there is no such page."""
+    if not file_name or document_path(settings, file_name) is None:
+        return None
+    _ensure(settings)
+    with _lock:
+        parts = [c for c in _state["chunks"] if c.get("file") == file_name and (c["page"] or 1) == page]
+    if not parts:
+        return None
+    lines, last_section = [], None
+    for c in parts:
+        body = c["text"].splitlines()
+        # Long sections repeat their heading at the top of every passage: show it once
+        if body and c["section"] and c["section"] == last_section and body[0].strip() == c["section"]:
+            body = body[1:]
+        last_section = c["section"]
+        lines += body
+    return {"doc": parts[0]["doc"], "file": file_name, "page": page, "units": _units("\n".join(lines)),
+            "is_pdf": file_name.lower().endswith(".pdf")}
+
+
+def highlight(units, quote):
+    """Marks the pieces of the page that the cited quote came from. Returns [(text, marked), ...]."""
+    norm = lambda s: " ".join(re.findall(r"[a-z0-9]+", (s or "").lower()))
+    q = norm(quote)
+    marks = [bool(q) and len(norm(u)) > 8 and (norm(u) in q or q in norm(u)) for u in units]
+    if q and not any(marks):
+        # Pieces were cut differently: mark the piece that shares the most words with the quote
+        q_words = set(_words(quote))
+        overlaps = [len(q_words & set(_words(u))) for u in units]
+        best = max(overlaps or [0])
+        if best >= max(3, len(q_words) * 0.5):
+            marks = [o == best for o in overlaps]
+    return list(zip(units, marks))
 
 
 def is_not_found(text):

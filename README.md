@@ -34,6 +34,8 @@ See it yourself: `git log before-hackathon..main --oneline`
   5 out-of-scope) and a **Run evaluation** button on `/admin` that scores correct answers, correct citations,
   made-up answers and safe refusals. First run (local AI, Privacy mode): 13/15 answers, 13/15 citations,
   0/5 made up, 5/5 refused safely. Also from the command line: `python evaluate.py`
+- Cited-passage page (`/cite`): tapping a citation opens that page's text with the exact sentences the answer
+  used highlighted, plus the original PDF at that page on big screens
 
 ## What it does
 

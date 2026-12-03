@@ -90,7 +90,17 @@ def main():
         ask.clear_answer_cache()
         out = ask.answer("Who is the hostel warden?", {}, settings)
         assert out["citations"] and out["citations"][0]["label"] == "Hostel Guide, page 2", out
-        assert out["citations"][0]["url"] == "/documents/Hostel Guide.pdf#page=2"
+        cite_url = out["citations"][0]["url"]
+        assert cite_url.startswith("/cite?file=Hostel%20Guide.pdf&page=2&q="), cite_url
+        # The citation page highlights the exact cited line on that page and links to the real PDF page
+        cite_html = phone.get(cite_url).text
+        assert '<mark class="cite-mark">The hostel warden is Mr Ramesh, room 12.</mark>' in cite_html, cite_html[-1500:]
+        assert "/documents/Hostel%20Guide.pdf#page=2" in cite_html
+        assert phone.get("/cite?file=..%2F.env&page=1").status_code == 404
+        assert phone.get("/cite?file=Hostel%20Guide.pdf&page=9").status_code == 404
+        # Other sites may never frame anything; our own cite page may show the PDF
+        assert phone.get("/documents/Hostel Guide.pdf").headers["x-frame-options"] == "SAMEORIGIN"
+        assert phone.get("/admin").headers["x-frame-options"] == "DENY"
 
         # 5. Number check: an invented time is replaced by a word-for-word quote
         ask._run_ai_prompt = lambda online, local, privacy, key, s: ("The warden sits in room 99 until 7:30 PM.", "local", None)
