@@ -204,6 +204,21 @@ html.motion-on .stat, html.motion-on .panel-card { animation: none; }
 .eval-stat.is-bad.is-zero .eval-num { color: #9be3a6; }
 .eval-when { margin-top: 10px; }
 .vote-board { grid-template-columns: repeat(3, 1fr); }
+/* Office insights: what to publish next + topics as a bar list */
+.insight-next { display: flex; flex-direction: column; gap: 4px; margin-top: 14px; padding: 14px 18px; border-radius: 16px; background: var(--board); color: var(--board-text); }
+.insight-next .mono-label { color: var(--board-muted); font-family: var(--font-mono); text-transform: uppercase; font-size: 0.7rem; letter-spacing: 0.1em; }
+.insight-next strong { font-size: 1.15rem; color: var(--board-num); }
+.insight-next span:last-child { color: var(--board-text); font-size: 0.9rem; }
+.insight-list { list-style: none; margin-top: 8px; }
+.insight-list > li { display: flex; flex-direction: column; gap: 6px; padding: 14px 0; border-bottom: 1px solid var(--line); }
+.insight-list > li:last-child { border-bottom: none; }
+.insight-head { display: flex; justify-content: space-between; align-items: baseline; gap: 10px; }
+.insight-head strong { color: var(--ink); }
+.insight-count { font-family: var(--font-mono); font-weight: 700; color: var(--accent-dark); }
+.insight-bar { height: 8px; border-radius: 99px; background: rgba(70, 45, 25, 0.08); overflow: hidden; }
+.insight-bar i { display: block; height: 100%; border-radius: 99px; background: linear-gradient(90deg, var(--accent), #e8a15f); }
+.insight-examples { list-style: none; display: flex; flex-wrap: wrap; gap: 6px; }
+.insight-examples li { font-size: 0.82rem; padding: 3px 10px; border-radius: 999px; background: #fff; box-shadow: 0 0 0 1px var(--line); color: var(--text); overflow-wrap: anywhere; }
 .eval-details { margin-top: 10px; }
 .eval-details summary { cursor: pointer; font-weight: 600; color: var(--accent-dark); padding: 6px 0; }
 .eval-rows li, #eval-rows li { padding-left: 12px; border-left: 3px solid transparent; }

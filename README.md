@@ -38,6 +38,8 @@ See it yourself: `git log before-hackathon..main --oneline`
   used highlighted, plus the original PDF at that page on big screens
 - Thumbs up / down under each answer, totals on `/admin`. Counts only (split into answered and
   "could not find" replies): no question text, no IP address, no device id is stored
+- Office insights on `/admin`: the questions the assistant could not answer, grouped by topic with counts,
+  and the document the office should publish next to answer the most of them (keyword rules, no AI, offline)
 
 ## What it does
 

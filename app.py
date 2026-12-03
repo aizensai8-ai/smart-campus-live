@@ -42,6 +42,7 @@ import ask                              # noqa: E402  (imported after changing f
 import esp32_alert                      # noqa: E402
 import evaluate                         # noqa: E402
 import feedback                         # noqa: E402
+import insights                         # noqa: E402
 import history                          # noqa: E402
 import kokoro_tts                       # noqa: E402
 import notices                          # noqa: E402
@@ -380,6 +381,12 @@ def feedback_totals(request: Request):
 def feedback_clear(request: Request):
     _laptop_only(request, "The feedback totals")
     return feedback.clear(SETTINGS)
+
+
+@app.get("/api/insights")
+def office_insights(request: Request):
+    _laptop_only(request, "Office insights")
+    return insights.build(rag.list_unanswered(SETTINGS))
 
 
 @app.get("/api/eval")

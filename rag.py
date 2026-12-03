@@ -471,7 +471,10 @@ def is_not_found(text):
     low = (text or "").lower()
     return any(p in low for p in ("could not find", "couldn't find", "do not know", "don't know",
                                   "not mentioned", "not in the documents", "no information", "not listed",
-                                  "not provided", "in the facts", "facts or notices", "not available in"))
+                                  "not provided", "in the facts", "facts or notices", "not available in")) or bool(
+        # "There is no scholarship mentioned in the documents" is a guess about what is missing, not an answer
+        re.search(r"\b(no|not|nothing)\b[^.]{0,60}\b(mentioned|stated|listed|given|found)\b", low)
+        or re.search(r"\b(documents|passages|facts) (provided|given)\b", low))
 
 
 def best_hits(hits, keep=0.85, limit=2):

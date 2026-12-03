@@ -22,6 +22,7 @@ dotenv.load_dotenv = lambda *args, **kwargs: False
 
 import app  # noqa: E402
 import feedback  # noqa: E402
+import insights  # noqa: E402
 import detector  # noqa: E402
 import history  # noqa: E402
 import notices  # noqa: E402
@@ -142,6 +143,23 @@ def run_tests():
             saved = (tmp_dir / "feedback_test.json").read_text(encoding="utf-8")
             assert "192.168" not in saved and "10.0" not in saved and "question" not in saved, saved
             assert laptop.delete("/api/feedback").json()["total"] == 0
+
+            # Office insights: laptop only; unanswered questions grouped by topic with a document to publish
+            assert phone.get("/api/insights", headers=spoof).status_code == 403
+            assert "topics" in laptop.get("/api/insights").json()
+            sample = [{"question": q} for q in ("What is the fee for CSE?", "Is there a scholarship?", "What is the fee for CSE?",
+                                                "Is there a gym?", "Who won IPL 2025?")]
+            report = insights.build(sample)
+            assert report["total"] == 5 and report["topics"][0]["topic"] == "Fees & scholarships", report
+            assert report["topics"][0]["count"] == 3 and report["topics"][0]["examples"][0]["times"] == 2, report
+            assert report["topics"][-1]["topic"] == insights.OTHER and report["topics"][-1]["suggest"] is None
+            assert report["publish_next"]["answers"] == 3 and "Fee" in report["publish_next"]["document"]
+            assert insights.topic_of("I want to see the principal") == "Staff & departments"
+
+            # A guessed "no" about what the documents lack counts as "could not find" (logged for the office)
+            assert app.rag.is_not_found("No, there is no scholarship mentioned in the college documents provided.")
+            assert not app.rag.is_not_found("Dr. Venkatesh G K is the Head of Training and Placements.")
+            assert not app.rag.is_not_found("You need at least 85% attendance in each course.")
 
             # 3. Phone status & HTML enforce ghost_view=True and hide restricted controls.
             st = phone.get("/api/status", headers=spoof).json()
