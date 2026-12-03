@@ -54,6 +54,7 @@ import ask                              # noqa: E402  (imported after changing f
 import esp32_alert                      # noqa: E402
 import evaluate                         # noqa: E402
 import feedback                         # noqa: E402
+import floor_map                        # noqa: E402
 import insights                         # noqa: E402
 import history                          # noqa: E402
 import kokoro_tts                       # noqa: E402
@@ -186,6 +187,8 @@ async def dashboard(request: Request):
         # For the hero campus map: places without a camera (office, shop) are shown as plain stops
         "map_places": [{"id": str(p.get("id", "")), "name": str(p.get("name", ""))}
                        for p in SETTINGS.get("visit_places", [])][:4],
+        # "Find a room" map: read on every page load, so a fixed room name shows after a refresh
+        "floor_map": floor_map.load(SETTINGS),
     })
 
 

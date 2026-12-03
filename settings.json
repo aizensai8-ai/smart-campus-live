@@ -17,6 +17,7 @@
   "privacy_mode": true,
   "online_mode": false,
   "live_crowd": true,
+  "floor_map": "campus_map.json",
   "local_model": "qwen3.5:2b-q4_K_M",
   "ollama_url": "http://127.0.0.1:11434",
   "gemini_model": "gemini-3.5-flash-lite",

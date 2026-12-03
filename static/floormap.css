@@ -1,0 +1,90 @@
+/* floormap.css - the "Find a room" map in the same wayfinding look as theme.css:
+   cream paper, ink outlines like an architect's drawing, terracotta for "your room" and the walking route,
+   and lift buttons in the dark departure-board colour. */
+
+.floor-map { padding: 18px 18px 16px; margin-bottom: 26px; }
+.fm-building { font-family: var(--font-mono); font-size: 0.78rem; letter-spacing: 0.08em; text-transform: uppercase;
+  color: var(--accent-dark); background: rgba(201, 100, 66, 0.1); padding: 5px 10px; border-radius: 999px; }
+
+.fm-controls { display: flex; flex-wrap: wrap; gap: 12px; align-items: center; margin: 14px 0 10px; }
+.fm-search-wrap { flex: 1 1 260px; position: relative; }
+.fm-search-wrap svg { position: absolute; left: 14px; top: 50%; width: 18px; height: 18px; transform: translateY(-50%); color: var(--muted); }
+#fm-search { width: 100%; height: 44px; padding: 0 16px 0 42px; border-radius: 999px; border: 1px solid rgba(70, 45, 25, 0.18);
+  background: #fff; color: var(--ink); font: inherit; font-size: 0.98rem; }
+#fm-search::placeholder { color: #9a8d7c; }
+
+/* Lift panel: one round button per floor */
+.fm-lift { display: flex; align-items: center; gap: 6px; padding: 6px 8px 6px 14px; border-radius: 999px; background: var(--board); }
+.fm-lift-label { font-family: var(--font-mono); font-size: 0.7rem; letter-spacing: 0.12em; color: var(--board-muted); margin-right: 4px; }
+.fm-lift button { width: 38px; height: 38px; border-radius: 50%; border: 1px solid #4a3f35; background: #2c241e; color: var(--board-text);
+  font-family: var(--font-mono); font-weight: 700; font-size: 0.9rem; cursor: pointer; transition: background 0.15s, transform 0.15s; }
+.fm-lift button:hover { background: #3a3029; }
+.fm-lift button.is-on { background: var(--accent); border-color: var(--accent); color: #fff; box-shadow: 0 0 0 3px rgba(201, 100, 66, 0.28); }
+
+.fm-results { display: flex; flex-wrap: wrap; gap: 8px; min-height: 0; margin-bottom: 10px; }
+.fm-results:empty { display: none; }
+.fm-chip { font: inherit; font-size: 0.85rem; padding: 6px 12px; border-radius: 999px; cursor: pointer; color: var(--accent-dark);
+  background: rgba(201, 100, 66, 0.08); border: 1px solid rgba(201, 100, 66, 0.28); }
+.fm-chip.is-picked, .fm-chip:hover { background: var(--accent); border-color: var(--accent); color: #fff; }
+.fm-none { margin: 0; font-size: 0.9rem; color: var(--muted); }
+
+.fm-body { display: grid; grid-template-columns: minmax(0, 1fr) 270px; gap: 16px; align-items: start; }
+.fm-scroll { overflow-x: auto; border-radius: 14px; background: #fbf7ef; box-shadow: inset 0 0 0 1px var(--line); }
+#fm-svg { display: block; width: 100%; min-width: 560px; height: auto; }
+
+/* Drawing */
+.fm-grid line { stroke: rgba(70, 45, 25, 0.045); stroke-width: 1; }
+.fm-court { fill: #f4ecdd; }
+.fm-court-label { font-family: var(--font-mono); font-size: 13px; letter-spacing: 4px; fill: #c3b49f; }
+.fm-wall { fill: none; stroke: var(--ink); stroke-width: 2; }
+.fm-wall-inner { stroke-width: 1.2; stroke: rgba(28, 23, 18, 0.65); }
+.fm-room { cursor: pointer; outline: none; }
+.fm-room rect { stroke: rgba(28, 23, 18, 0.5); stroke-width: 0.9; transition: fill 0.15s; }
+.fm-room[data-type="lab"] rect { fill: rgba(201, 100, 66, 0.13); }
+.fm-room[data-type="class"] rect { fill: rgba(47, 122, 83, 0.13); }
+.fm-room[data-type="staff"] rect { fill: rgba(184, 134, 43, 0.17); }
+.fm-room[data-type="washroom"] rect { fill: rgba(110, 100, 87, 0.13); }
+.fm-room[data-type="special"] rect { fill: rgba(70, 96, 140, 0.11); }
+.fm-room:hover rect, .fm-room:focus-visible rect { stroke: var(--ink); stroke-width: 1.6; }
+.fm-room text { pointer-events: none; fill: var(--ink); }
+.fm-name { font-family: var(--font-body); font-size: 11.5px; font-weight: 500; }
+.fm-num { font-family: var(--font-mono); font-size: 12px; font-weight: 700; }
+.fm-room.is-target rect { fill: var(--accent); stroke: var(--accent-dark); stroke-width: 1.6; }
+.fm-room.is-target text { fill: #fff; }
+.fm-stairs-shape { fill: #fffdf8; stroke: var(--ink); stroke-width: 1.2; }
+.fm-step { stroke: var(--ink); stroke-width: 0.8; opacity: 0.7; }
+.fm-small { font-family: var(--font-body); font-size: 11px; fill: var(--muted); }
+.fm-caps { font-family: var(--font-mono); letter-spacing: 1.5px; }
+.fm-arrow { fill: none; stroke: var(--ink); stroke-width: 1.6; stroke-linecap: round; stroke-linejoin: round; }
+.fm-route { fill: none; stroke: var(--accent); stroke-width: 3; stroke-dasharray: 2 7; stroke-linecap: round; stroke-linejoin: round; }
+.fm-you { fill: var(--ink); stroke: #fff; stroke-width: 2; }
+.fm-goal { fill: var(--accent); stroke: #fff; stroke-width: 2; }
+
+/* Side card: where it is and how to walk there */
+.fm-card { padding: 16px; border-radius: 14px; background: var(--board); color: var(--board-text); min-height: 100%; }
+.fm-card-tag { font-family: var(--font-mono); font-size: 0.7rem; letter-spacing: 0.12em; color: var(--board-num); text-transform: uppercase; }
+.fm-card h3 { color: #fff; font-size: 1.15rem; margin: 6px 0 4px; letter-spacing: -0.01em; }
+.fm-card p { margin: 0 0 12px; font-size: 0.88rem; color: var(--board-muted); line-height: 1.45; }
+.fm-steps { list-style: none; margin: 0; padding: 0; display: grid; gap: 8px; }
+.fm-steps li { display: flex; gap: 10px; font-size: 0.88rem; line-height: 1.4; }
+.fm-step-no { font-family: var(--font-mono); font-weight: 700; color: var(--board-num); }
+.fm-legend { display: flex; flex-wrap: wrap; gap: 6px 12px; margin-top: 14px; padding-top: 12px; border-top: 1px dashed rgba(247, 236, 220, 0.16);
+  font-size: 0.78rem; color: var(--board-muted); }
+.fm-legend i { display: inline-block; width: 10px; height: 10px; border-radius: 3px; margin-right: 5px; vertical-align: -1px; }
+.fm-legend .k-lab { background: #d98e74; } .fm-legend .k-class { background: #7fae94; } .fm-legend .k-staff { background: #d4ae63; }
+.fm-legend .k-washroom { background: #a79c8e; } .fm-legend .k-special { background: #8fa3c4; }
+.fm-note { margin-top: 10px; font-size: 0.74rem; color: #8f8170; }
+
+@media (prefers-reduced-motion: no-preference) {
+  .fm-route.is-moving { animation: fm-walk 0.9s linear infinite; }
+  .fm-room.is-target rect { animation: fm-glow 1.6s ease-in-out infinite; }
+}
+@keyframes fm-walk { to { stroke-dashoffset: -18; } }
+@keyframes fm-glow { 50% { fill: var(--accent-soft); } }
+
+@media (max-width: 900px) {
+  .fm-body { grid-template-columns: 1fr; }
+  .fm-lift { width: 100%; justify-content: center; }
+}
+.floor-map .sr-only { position: absolute; width: 1px; height: 1px; padding: 0; margin: -1px; overflow: hidden; clip: rect(0 0 0 0); white-space: nowrap; border: 0; }
+.fm-room text.fm-tight { font-size: 9.5px; }

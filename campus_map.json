@@ -1,0 +1,113 @@
+{
+  "building": "Main block",
+  "checked": "Copied from the team's floor sketches (Dec 2026). Check every room on site and fix names here.",
+  "entrance": "Main entrance, through the Lobby (front side, ground floor)",
+  "stairs": [
+    {"id": "front", "name": "front stairs (by the Lobby)", "side": "front", "at": 0.5, "floors": ["G", "1", "2"]},
+    {"id": "left", "name": "left stairs", "side": "left", "at": 0.3, "floors": ["G", "1", "2", "3"]},
+    {"id": "right", "name": "right stairs", "side": "right", "at": 0.15, "floors": ["G", "1", "2", "3"]}
+  ],
+  "floors": [
+    {
+      "id": "G", "name": "Ground floor",
+      "back": [
+        {"name": "Cafe", "type": "special", "size": 0.75, "also": ["cafeteria", "coffee", "snacks"]},
+        {"name": "Lab 4", "type": "lab"},
+        {"name": "Lab 5", "type": "lab"},
+        {"name": "Boys washroom", "type": "washroom", "size": 0.75, "also": ["toilet", "restroom", "bathroom", "gents"]}
+      ],
+      "left": [
+        {"name": "Drinking water", "type": "special", "also": ["water", "water point"]},
+        {"name": "Teacher auditorium", "type": "special", "size": 2.8}
+      ],
+      "right": [
+        {"name": "Lab 3", "type": "lab"}
+      ],
+      "front": [
+        {"name": "Principal", "type": "staff", "size": 1.25, "also": ["principal office", "principal room", "principal's office"]},
+        {"name": "Office", "type": "staff", "also": ["front office", "admin office", "administration", "accounts", "fees"]},
+        {"name": "Lobby", "type": "special", "size": 1.35, "also": ["main entrance", "reception", "entrance"]},
+        {"name": "Lab 1", "type": "lab", "size": 1.25},
+        {"name": "Lab 2", "type": "lab"}
+      ]
+    },
+    {
+      "id": "1", "name": "1st floor",
+      "back": [
+        {"name": "Maths staff", "type": "staff", "size": 1.33, "also": ["mathematics staff", "maths department", "maths faculty"]},
+        {"name": "Lab 101", "type": "lab"},
+        {"name": "Lab 102", "type": "lab"},
+        {"name": "Girls restroom", "type": "washroom", "size": 1.33, "also": ["toilet", "washroom", "bathroom", "ladies"]}
+      ],
+      "left": [
+        {"name": "Drinking water", "type": "special", "also": ["water", "water point"]},
+        {"name": "Seminar hall", "type": "special", "size": 3.7}
+      ],
+      "right": [
+        {"name": "Class 103", "type": "class"},
+        {"name": "Class 104", "type": "class"},
+        {"name": "Class 105", "type": "class"},
+        {"name": "Class 106", "type": "class"}
+      ],
+      "front": [
+        {"name": "Seminar hall", "type": "special"},
+        {"name": "Lab 107", "type": "lab", "size": 2},
+        {"name": "Lab 108", "type": "lab", "size": 2}
+      ]
+    },
+    {
+      "id": "2", "name": "2nd floor",
+      "back": [
+        {"name": "AIML staff", "type": "staff", "size": 2, "also": ["aiml department", "aiml faculty", "ai ml staff"]},
+        {"name": "Class 201", "type": "class", "size": 2},
+        {"name": "Lab 202", "type": "lab", "size": 2},
+        {"name": "Class 203", "type": "class", "size": 2},
+        {"name": "Boys restroom", "type": "washroom", "also": ["toilet", "washroom", "bathroom", "gents"]},
+        {"name": "Girls restroom", "type": "washroom", "also": ["toilet", "washroom", "bathroom", "ladies"]}
+      ],
+      "left": [
+        {"name": "Lab 210", "type": "lab", "size": 1.4},
+        {"name": "Class 211", "type": "class", "size": 1.4},
+        {"name": "Staff room", "type": "staff"}
+      ],
+      "right": [
+        {"name": "Lab 204", "type": "lab"},
+        {"name": "Lab 205", "type": "lab"},
+        {"name": "CSE HOD", "type": "staff", "size": 1.17, "also": ["hod cse", "cse hod room", "computer science hod", "head of cse", "cse department", "hod"]}
+      ],
+      "front": [
+        {"name": "Staff room", "type": "staff"},
+        {"name": "Class 206", "type": "class"},
+        {"name": "Class 207", "type": "class"},
+        {"name": "Lab 208", "type": "lab", "size": 2},
+        {"name": "Lab 209", "type": "lab", "size": 2}
+      ]
+    },
+    {
+      "id": "3", "name": "3rd floor",
+      "back": [
+        {"name": "Staff room", "type": "staff", "size": 2},
+        {"name": "Class 301", "type": "class", "size": 2},
+        {"name": "Class 302", "type": "class", "size": 2},
+        {"name": "Class 303", "type": "class", "size": 2},
+        {"name": "Boys restroom", "type": "washroom", "also": ["toilet", "washroom", "bathroom", "gents"]},
+        {"name": "Girls restroom", "type": "washroom", "also": ["toilet", "washroom", "bathroom", "ladies"]}
+      ],
+      "left": [
+        {"name": "Class 307", "type": "class"},
+        {"name": "Class 308", "type": "class"},
+        {"name": "Class 309", "type": "class"}
+      ],
+      "right": [
+        {"name": "Auditorium", "type": "special", "also": ["main auditorium", "hall"]}
+      ],
+      "front": [
+        {"name": "Staff room", "type": "staff", "size": 0.85},
+        {"name": "Class 304", "type": "class"},
+        {"name": "Yoga room", "type": "special", "size": 1.15, "also": ["yoga", "yoga hall"]},
+        {"name": "Class 305", "type": "class"},
+        {"name": "Class 306", "type": "class"}
+      ]
+    }
+  ]
+}

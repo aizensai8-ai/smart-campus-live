@@ -39,6 +39,7 @@
   <link rel="stylesheet" href="{{ url_for('static', path='style.css') }}?v=20261203z">
   <link rel="stylesheet" href="{{ url_for('static', path='theme.css') }}?v=20261203f3">
   <link rel="stylesheet" href="{{ url_for('static', path='showcase.css') }}?v=20261203z">
+  <link rel="stylesheet" href="{{ url_for('static', path='floormap.css') }}?v=20261204f">
   <link rel="stylesheet" href="{{ url_for('static', path='vendor/lenis.css') }}?v=1.3.27">
 </head>
 <body class="{{ 'is-private' if privacy_mode else '' }}{{ ' is-ghost' if ghost_view else '' }}{{ ' live-parked' if not live else '' }}">
@@ -304,9 +305,48 @@
       <div class="plan-notes hidden" id="plan-notes"></div>
     </section>
 
+    {% if floor_map %}
+    <!-- Find a room: floor map of the main block, drawn from campus_map.json by static/floormap.js -->
+    <p class="section-tag"><span class="stop-dot">{{ '3' if live else '2' }}</span>Find a room</p>
+    <section class="panel-card floor-map" id="find-room" aria-label="Find a room">
+      <div class="panel-head">
+        <div class="panel-title-wrap">
+          <h2 class="panel-title">Find a room</h2>
+        </div>
+        <span class="fm-building">{{ floor_map.building }}</span>
+      </div>
+      <div class="fm-controls">
+        <label class="fm-search-wrap">
+          <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" aria-hidden="true"><circle cx="11" cy="11" r="7"/><path d="m20 20-3.5-3.5"/></svg>
+          <span class="sr-only">Search a room</span>
+          <input id="fm-search" type="search" maxlength="60" autocomplete="off" placeholder="Search a room: Lab 208, CSE HOD, Principal, washroom">
+        </label>
+        <div class="fm-lift" id="fm-lift" role="group" aria-label="Choose a floor"><span class="fm-lift-label">FLOOR</span></div>
+      </div>
+      <div class="fm-results" id="fm-results" aria-live="polite"></div>
+      <div class="fm-body">
+        <div class="fm-scroll" id="fm-scroll" data-lenis-prevent>
+          <svg id="fm-svg" viewBox="0 0 660 440" role="img" aria-label="Floor map of the {{ floor_map.building }}"></svg>
+        </div>
+        <aside class="fm-card" aria-live="polite">
+          <div class="fm-card-tag">Where to go</div>
+          <h3 id="fm-title">Search or tap a room</h3>
+          <p id="fm-sub">The map shows the walking route from the main entrance and the nearest stairs.</p>
+          <ol class="fm-steps" id="fm-steps"></ol>
+          <div class="fm-legend">
+            <span><i class="k-lab"></i>Labs</span><span><i class="k-class"></i>Classrooms</span><span><i class="k-staff"></i>Staff and office</span>
+            <span><i class="k-washroom"></i>Washrooms</span><span><i class="k-special"></i>Halls and others</span>
+          </div>
+          <div class="fm-note">Drawn from the college floor plan. Spot a mistake? Tell the front office.</div>
+        </aside>
+      </div>
+      <script type="application/json" id="floor-map-data">{{ floor_map|tojson }}</script>
+    </section>
+    {% endif %}
+
     <!-- Equal 2-column Spatial Zone Grid -->
     <div class="places-band live-only" id="places">
-    <p class="section-tag"><span class="stop-dot">3</span>Live places</p>
+    <p class="section-tag"><span class="stop-dot">{{ '4' if floor_map else '3' }}</span>Live places</p>
     <section class="grid">
       {% for z in zones %}
       <article class="card" data-zone="{{ z.id }}" data-level="offline" data-spot="{{ 'true' if z.spot_mode else 'false' }}">
@@ -360,7 +400,7 @@
 
     <!-- The privacy story: pinned and scrolled sideways on laptops, stacked on phones -->
     <section class="story" id="how" aria-label="How it stays private">
-      <p class="section-tag"><span class="stop-dot">{{ '4' if live else '2' }}</span>How it stays private</p>
+      <p class="section-tag"><span class="stop-dot">{{ ((5 if live else 3) if floor_map else (4 if live else 2)) }}</span>How it stays private</p>
       <h2 class="story-title">Private by design. <em class="hl">Useful</em> by default.</h2>
       <div class="story-pin">
         <div class="story-track">
@@ -1558,6 +1598,7 @@
     }
   </script>
   <script src="{{ url_for('static', path='map.js') }}?v=20261203z" defer></script>
+  <script src="{{ url_for('static', path='floormap.js') }}?v=20261204f" defer></script>
   <script src="{{ url_for('static', path='vendor/gsap.min.js') }}?v=3.15.1" defer></script>
   <script src="{{ url_for('static', path='vendor/ScrollTrigger.min.js') }}?v=3.15.1" defer></script>
   <script src="{{ url_for('static', path='vendor/SplitText.min.js') }}?v=3.15.1" defer></script>
