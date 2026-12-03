@@ -41,6 +41,7 @@ os.chdir(BASE_DIR)                       # So the model file and video files are
 import ask                              # noqa: E402  (imported after changing folder on purpose)
 import esp32_alert                      # noqa: E402
 import evaluate                         # noqa: E402
+import feedback                         # noqa: E402
 import history                          # noqa: E402
 import kokoro_tts                       # noqa: E402
 import notices                          # noqa: E402
@@ -353,6 +354,32 @@ def clear_unanswered(request: Request):
     _laptop_only(request, "The unanswered questions log")
     rag.clear_unanswered(SETTINGS)
     return {"questions": []}
+
+
+class Vote(BaseModel):
+    vote: str          # "up" or "down"
+    kind: str          # "answered" or "refused" (counts only: nothing about the person or the question is kept)
+
+
+@app.post("/api/feedback")
+def give_feedback(v: Vote):
+    try:
+        feedback.record(SETTINGS, v.vote, v.kind)
+    except ValueError as error:
+        raise HTTPException(status_code=400, detail=str(error))
+    return {"ok": True}
+
+
+@app.get("/api/feedback")
+def feedback_totals(request: Request):
+    _laptop_only(request, "The feedback totals")
+    return feedback.totals(SETTINGS)
+
+
+@app.delete("/api/feedback")
+def feedback_clear(request: Request):
+    _laptop_only(request, "The feedback totals")
+    return feedback.clear(SETTINGS)
 
 
 @app.get("/api/eval")

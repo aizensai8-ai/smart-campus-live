@@ -21,6 +21,7 @@ from fastapi.testclient import TestClient
 dotenv.load_dotenv = lambda *args, **kwargs: False
 
 import app  # noqa: E402
+import feedback  # noqa: E402
 import detector  # noqa: E402
 import history  # noqa: E402
 import notices  # noqa: E402
@@ -83,6 +84,7 @@ def run_tests():
         notices.use_file(tmp_dir / "notices_test.json")
         history.use_file(tmp_dir / "history_test.db")
         history.setup()
+        feedback._file = lambda settings: tmp_dir / "feedback_test.json"   # never touch the real counts
 
         orig_zones = app.zones
         orig_server = app.server
@@ -128,6 +130,18 @@ def run_tests():
             assert phone.get("/api/qr", headers=spoof).status_code == 403
             assert phone.get("/api/eval", headers=spoof).status_code == 403
             assert phone.post("/api/eval", headers=spoof).status_code == 403
+
+            # Thumbs up/down: phones may vote; only the laptop sees or resets the totals; only counts are stored
+            assert phone.post("/api/feedback", json={"vote": "up", "kind": "answered"}, headers=spoof).status_code == 200
+            assert phone.post("/api/feedback", json={"vote": "down", "kind": "refused"}, headers=spoof).status_code == 200
+            assert phone.post("/api/feedback", json={"vote": "maybe", "kind": "answered"}, headers=spoof).status_code == 400
+            assert phone.get("/api/feedback", headers=spoof).status_code == 403
+            assert phone.delete("/api/feedback", headers=spoof).status_code == 403
+            totals = laptop.get("/api/feedback").json()
+            assert (totals["up"], totals["down"], totals["helpful_percent"]) == (1, 1, 50), totals
+            saved = (tmp_dir / "feedback_test.json").read_text(encoding="utf-8")
+            assert "192.168" not in saved and "10.0" not in saved and "question" not in saved, saved
+            assert laptop.delete("/api/feedback").json()["total"] == 0
 
             # 3. Phone status & HTML enforce ghost_view=True and hide restricted controls.
             st = phone.get("/api/status", headers=spoof).json()

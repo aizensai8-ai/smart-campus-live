@@ -111,6 +111,16 @@ h1, h2, h3, .brand, .panel-title, .card-head h2, .display-title {
 .citations { display: flex; flex-wrap: wrap; align-items: center; gap: 6px; flex-basis: 100%; white-space: normal; }
 .citations.hidden { display: none; }
 .citations-label { font-size: 0.74rem; font-weight: 700; color: var(--muted); margin-right: 2px; }
+.answer-vote { display: flex; align-items: center; gap: 6px; flex-basis: 100%; margin-top: 4px; }
+.answer-vote.hidden { display: none; }
+.vote-q { font-size: 0.74rem; font-weight: 700; color: var(--muted); margin-right: 2px; }
+.vote-btn { display: inline-grid; place-items: center; width: 34px; height: 30px; padding: 0; cursor: pointer; border: 1px solid var(--line); border-radius: 999px; background: #fff; color: var(--muted); transition: background 0.15s, color 0.15s, transform 0.15s; }
+.vote-btn svg { width: 15px; height: 15px; }
+.vote-btn:hover:not(:disabled) { color: var(--accent-dark); border-color: rgba(201, 100, 66, 0.4); transform: translateY(-1px); }
+.vote-btn:focus-visible { outline: 2px solid var(--accent); outline-offset: 2px; }
+.vote-btn:disabled { cursor: default; opacity: 0.45; }
+.vote-btn.is-picked { opacity: 1; color: #fff; background: var(--accent); border-color: var(--accent); }
+.vote-thanks { font-size: 0.78rem; color: var(--muted); }
 .citation {
   font-size: 0.76rem; font-weight: 600; text-decoration: none; padding: 4px 11px; border-radius: 999px;
   background: rgba(201, 100, 66, 0.1); color: var(--accent-dark); box-shadow: 0 0 0 1px rgba(201, 100, 66, 0.28);
@@ -193,6 +203,7 @@ html.motion-on .stat, html.motion-on .panel-card { animation: none; }
 .eval-stat.is-bad .eval-num { color: #ff8a7a; }
 .eval-stat.is-bad.is-zero .eval-num { color: #9be3a6; }
 .eval-when { margin-top: 10px; }
+.vote-board { grid-template-columns: repeat(3, 1fr); }
 .eval-details { margin-top: 10px; }
 .eval-details summary { cursor: pointer; font-weight: 600; color: var(--accent-dark); padding: 6px 0; }
 .eval-rows li, #eval-rows li { padding-left: 12px; border-left: 3px solid transparent; }
@@ -229,6 +240,7 @@ html.motion-on .stat, html.motion-on .panel-card { animation: none; }
   .float-pill { right: 14px; bottom: 14px; padding: 11px 16px 11px 12px; font-size: 14px; }
   .admin-top, .admin-main { padding-left: 16px; padding-right: 16px; }
   .eval-board { grid-template-columns: repeat(2, 1fr); }
+  .vote-board { grid-template-columns: repeat(3, 1fr); }
 }
 @media (prefers-reduced-motion: reduce) {
   .float-pill, .float-pill:hover { transition: none; transform: none; }

@@ -20,7 +20,7 @@ LOCAL_IPS = ("127.0.0.1", "::1")
 UNSAFE_METHODS = {"POST", "PUT", "PATCH", "DELETE"}
 MAX_BODY_BYTES = 64_000                       # questions, notices, plans are tiny
 MAX_VOICE_BYTES = 12_000_000                  # a voice recording (app reads at most 10 MB)
-LIMITED_PATHS = ("/api/ask", "/api/voice", "/api/speak")
+LIMITED_PATHS = ("/api/ask", "/api/voice", "/api/speak", "/api/feedback")
 LIMIT_PER_MINUTE = 30                         # per phone; the laptop itself is never limited
 SAFE_HEADERS = [
     (b"x-content-type-options", b"nosniff"),

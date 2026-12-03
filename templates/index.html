@@ -25,7 +25,7 @@
     }
   </script>
   <link rel="stylesheet" href="{{ url_for('static', path='style.css') }}?v=20261203z">
-  <link rel="stylesheet" href="{{ url_for('static', path='theme.css') }}?v=20261203e3">
+  <link rel="stylesheet" href="{{ url_for('static', path='theme.css') }}?v=20261203e4">
   <link rel="stylesheet" href="{{ url_for('static', path='showcase.css') }}?v=20261203z">
   <link rel="stylesheet" href="{{ url_for('static', path='vendor/lenis.css') }}?v=1.3.27">
 </head>
@@ -216,6 +216,16 @@
             </svg>
           </button>
           <div class="citations hidden" id="ask-citations" aria-label="Sources"></div>
+          <div class="answer-vote hidden" id="ask-vote" role="group" aria-label="Was this answer helpful?">
+            <span class="vote-q">Helpful?</span>
+            <button type="button" class="vote-btn" data-vote="up" aria-label="Yes, helpful" title="Helpful">
+              <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M7 10v11H4a1 1 0 0 1-1-1v-9a1 1 0 0 1 1-1h3zm0 0 4-8a3 3 0 0 1 3 3v4h5.5a2 2 0 0 1 2 2.3l-1.4 8A2 2 0 0 1 18.1 21H7"/></svg>
+            </button>
+            <button type="button" class="vote-btn" data-vote="down" aria-label="No, not helpful" title="Not helpful">
+              <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M17 14V3h3a1 1 0 0 1 1 1v9a1 1 0 0 1-1 1h-3zm0 0-4 8a3 3 0 0 1-3-3v-4H4.5a2 2 0 0 1-2-2.3l1.4-8A2 2 0 0 1 5.9 3H17"/></svg>
+            </button>
+            <span class="vote-thanks" id="vote-thanks" aria-live="polite"></span>
+          </div>
         </div>
         <div class="ask-fallback-note hidden" id="ask-fallback-note"></div>
         <div class="ask-note note-private">Privacy mode active: voice, questions, and answers stay 100% on this laptop.</div>
@@ -664,8 +674,37 @@
       }
     }
 
+    // Thumbs up / down: one vote per answer, sends only "up/down" + "answered/refused" (no question, nothing personal)
+    const askVote = document.getElementById("ask-vote");
+    const voteThanks = document.getElementById("vote-thanks");
+    let voteKind = "answered";
+    function resetVote(source, text) {
+      const votable = source === "gemini" || source === "local" || source === "documents";
+      askVote.classList.toggle("hidden", !votable);
+      askVote.classList.remove("is-done");
+      askVote.querySelectorAll(".vote-btn").forEach((b) => { b.disabled = false; b.classList.remove("is-picked"); });
+      voteThanks.textContent = "";
+      voteKind = source === "documents" || /could not find/i.test(text || "") ? "refused" : "answered";
+    }
+    askVote.querySelectorAll(".vote-btn").forEach((button) => {
+      button.addEventListener("click", async () => {
+        if (askVote.classList.contains("is-done")) return;
+        askVote.classList.add("is-done");
+        askVote.querySelectorAll(".vote-btn").forEach((b) => { b.disabled = true; });
+        button.classList.add("is-picked");
+        try {
+          const res = await fetch("/api/feedback", { method: "POST", headers: { "Content-Type": "application/json" },
+            body: JSON.stringify({ vote: button.dataset.vote, kind: voteKind }) });
+          voteThanks.textContent = res.ok ? "Thanks, counted." : "Could not save, try later.";
+        } catch (error) {
+          voteThanks.textContent = "Could not save, try later.";
+        }
+      });
+    });
+
     function showAnswer(text, source, note, citations) {
       askBox.classList.remove("hidden");
+      resetVote(source, text);
       askBox.dataset.source = source || "";
       askText.textContent = text;
       showFallbackNote(note);

@@ -36,6 +36,8 @@ See it yourself: `git log before-hackathon..main --oneline`
   0/5 made up, 5/5 refused safely. Also from the command line: `python evaluate.py`
 - Cited-passage page (`/cite`): tapping a citation opens that page's text with the exact sentences the answer
   used highlighted, plus the original PDF at that page on big screens
+- Thumbs up / down under each answer, totals on `/admin`. Counts only (split into answered and
+  "could not find" replies): no question text, no IP address, no device id is stored
 
 ## What it does
 

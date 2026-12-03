@@ -5,7 +5,7 @@
   <meta name="viewport" content="width=device-width, initial-scale=1">
   <title>Documents · {{ site_name }}</title>
   <link rel="stylesheet" href="{{ url_for('static', path='style.css') }}?v=20261203z">
-  <link rel="stylesheet" href="{{ url_for('static', path='theme.css') }}?v=20261203e3">
+  <link rel="stylesheet" href="{{ url_for('static', path='theme.css') }}?v=20261203e4">
 </head>
 <body class="admin-body">
   <header class="admin-top">
@@ -56,6 +56,18 @@
         <summary>See every question</summary>
         <ul class="doc-list" id="eval-rows"></ul>
       </details>
+    </section>
+
+    <section class="admin-card">
+      <div class="card-strip"><span class="strip-title"><span class="stop-dot">5</span>Was {{ assistant_name }} helpful?</span>
+        <button type="button" class="text-button" id="clear-votes">Reset</button></div>
+      <p class="admin-hint">Thumbs up / down under each answer. Only the counts are kept: no question, no name, no device.</p>
+      <div class="eval-board vote-board">
+        <div class="eval-stat"><span class="eval-num" id="votes-up">0</span><span class="eval-name">Thumbs up</span></div>
+        <div class="eval-stat is-bad"><span class="eval-num" id="votes-down">0</span><span class="eval-name">Thumbs down</span></div>
+        <div class="eval-stat"><span class="eval-num" id="votes-pct">–</span><span class="eval-name">Found helpful</span></div>
+      </div>
+      <p class="mono-label eval-when" id="votes-split"></p>
     </section>
   </main>
 
@@ -196,6 +208,27 @@
     });
 
     pollEval();
+
+    // ---------- Thumbs up / down totals ----------
+    async function loadVotes() {
+      const res = await fetch("/api/feedback");
+      if (!res.ok) return;
+      const v = await res.json();
+      document.getElementById("votes-up").textContent = v.up;
+      document.getElementById("votes-down").textContent = v.down;
+      document.getElementById("votes-pct").textContent = v.helpful_percent == null ? "–" : `${v.helpful_percent}%`;
+      document.querySelector(".vote-board .is-bad").classList.toggle("is-zero", v.down === 0);
+      document.getElementById("votes-split").textContent =
+        `Answered replies: ${v.answered.up} up · ${v.answered.down} down  |  "Could not find" replies: ${v.refused.up} up · ${v.refused.down} down` +
+        (v.since ? `  |  counting since ${v.since}` : "");
+    }
+    document.getElementById("clear-votes").addEventListener("click", async () => {
+      if (!confirm("Reset the thumbs up / down counts to zero?")) return;
+      await fetch("/api/feedback", { method: "DELETE" });
+      loadVotes();
+    });
+    loadVotes();
+    setInterval(loadVotes, 10000);
   </script>
 </body>
 </html>
