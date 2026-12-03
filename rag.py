@@ -310,6 +310,24 @@ def status(settings):
 
 # ---------- searching ----------
 
+WHO_RE = re.compile(r"\s*who\b", re.I)
+WHO_NAME_BONUS = 0.08
+# A person's name: a title before a capital letter, or a "Name of ..." label (forms like NAAC tables)
+# Also initials + surname ("S N CHANDRASHEKARA", "M S Sathish"), but not the college's own name "C Byregowda Institute"
+_NAME_MARK = re.compile(r"\b(?:Dr|Prof|Sri|Smt|Shri|Mr|Mrs|Ms)\b\.?\s*[A-Z]|\bName\b"
+                        r"|\b(?:[A-Z]\.?\s+){1,3}[A-Z][A-Za-z]{3,}\b(?!\s+(?:Institute|INSTITUTE|Educational|EDUCATIONAL))")
+
+
+def _name_near(text, q_words, window=90):
+    """True if a person's name appears within `window` characters of a question word."""
+    low = text.lower()
+    for word in set(q_words):
+        for m in re.finditer(rf"\b{re.escape(word)}", low):
+            if _NAME_MARK.search(text[max(0, m.start() - window): m.end() + window]):
+                return True
+    return False
+
+
 def search(question, settings, k=4):
     """Returns (found, hits). Each hit: {"score", "doc", "file", "page", "section", "text"}."""
     _ensure(settings)
@@ -330,10 +348,13 @@ def search(question, settings, k=4):
         except Exception:
             meaning = None
 
+    who = bool(WHO_RE.match(question or ""))
     combined = []
     for i, chunk in enumerate(chunks):
         w = word_scores[i] / best_word * coverage[i] if best_word > 0 else 0.0
         score = (0.65 * meaning[i] + 0.35 * w) if meaning is not None else w
+        if who and w > 0 and _name_near(chunk["text"], q_words):
+            score += WHO_NAME_BONUS     # "Who is the principal?" wants the passage that NAMES the principal
         combined.append((score, i))
     combined.sort(reverse=True)
 
@@ -504,16 +525,28 @@ def unsupported_numbers(answer_text, context_text):
     return [n for n in _NUMBER.findall(answer_text or "") if n not in allowed]
 
 
-def quoted_answer(question, hits):
-    """Safe fallback: the 1-2 lines from the best passage that best match the question, word for word."""
+def quoted_answer(question, hits, answer_text=""):
+    """Safe fallback: the 1-2 sentences from the best passages that best match the question, word for word.
+    If the AI's answer had some numbers that ARE in the documents (e.g. "35%"), the sentence holding them wins:
+    that is the sentence the AI was reading before it added something of its own."""
     if not hits:
         return ""
     q_words = set(_words(question))
-    lines = [" ".join(l.split()).strip(" -•") for l in hits[0]["text"].splitlines()[1:] if len(l.strip()) > 3]
-    lines = lines or [" ".join(hits[0]["text"].split())]   # PDF text can hold tabs: show clean single spaces
-    ranked = sorted(lines, key=lambda l: -len(q_words & set(_words(l))))
-    picked = [l for l in ranked[:2] if q_words & set(_words(l))] or ranked[:1]
-    return " ".join(l if l.endswith((".", "?", "!")) else l + "." for l in picked)
+    pool = best_hits(hits) or hits[:1]
+    true_numbers = _number_set(answer_text) & _number_set(" ".join(h["text"] for h in pool)) if answer_text else set()
+    candidates = []
+    for rank, h in enumerate(pool):
+        for unit in _units(h["text"]):
+            if len(unit) < 4:
+                continue
+            score = len(q_words & set(_words(unit))) + 3 * len(true_numbers & set(_NUMBER.findall(unit)))
+            candidates.append((score, -rank, unit))
+    if not candidates:
+        return " ".join(hits[0]["text"].split())[:300]
+    candidates.sort(key=lambda c: (-c[0], -c[1]))
+    best = candidates[0][0]
+    picked = [c[2] for c in candidates[:2] if c[0] > 0 and c[0] >= best * 0.6] or [candidates[0][2]]
+    return " ".join(u if u.endswith((".", "?", "!")) else u + "." for u in picked)
 
 
 # ---------- documents admin ----------

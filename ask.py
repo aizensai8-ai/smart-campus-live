@@ -276,20 +276,19 @@ def _build_prompt(question, zones, settings, campus_info, detected_watch=None, n
     crowd_text = live_crowd_text(zones) if include_crowd else "None"
 
     if is_local:
+        # Not a crowd question: leave the crowd box out completely, or the small AI comments on it ("no one is here")
+        crowd_block = f"\nLIVE CROWD NUMBERS (right now):\n{crowd_text}\n" if include_crowd else ""
         return f"""You are {assistant_name}, the help desk for {site_name}.
 
 QUESTION TO ANSWER: {question}
 TODAY IS: {time.strftime("%A, %d %B %Y")}
-
-LIVE CROWD NUMBERS (right now):
-{crowd_text}
-
+{crowd_block}
 FACTS & NOTICES:
 {notices_block}
 {campus_info}
 
 RULES (follow strictly):
-1. Answer ONLY using the LIVE CROWD NUMBERS and FACTS & NOTICES above. Facts are numbered passages from college documents.
+1. Answer ONLY using the {"LIVE CROWD NUMBERS and " if include_crowd else ""}FACTS & NOTICES above. Facts are numbered passages from college documents.
 2. If the answer is NOT in the facts above, say exactly: "I could not find this in the college documents. Please ask the {desk}."
 3. NEVER guess, invent, or say "check online" or "visit the website". Copy numbers and times exactly; never add any that are not in the facts.
 4. For medical emergencies, tell them to go to Emergency or call 108 / 112 immediately.
@@ -744,7 +743,7 @@ def answer(question, zones, settings):
             if hits and rag.unsupported_numbers(text, given):
                 # The AI wrote a number or time that is not in the documents: quote the document instead.
                 print(f"[Bella] Number check failed, quoting the document instead: {rag.unsupported_numbers(text, given)}")
-                text = rag.quoted_answer(question, hits)
+                text = rag.quoted_answer(question, hits, text)
                 note = "Quoted word for word from the document, so no detail is made up."
             cites = rag.citations(hits, text) if hits else []
             if notice_in_prompt:

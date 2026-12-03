@@ -33,7 +33,8 @@ See it yourself: `git log before-hackathon..main --oneline`
 - Accuracy scoreboard: `eval/questions.json` (20 questions: 15 answerable with expected answer, document and page,
   5 out-of-scope) and a **Run evaluation** button on `/admin` that scores correct answers, correct citations,
   made-up answers and safe refusals. First run (local AI, Privacy mode): 13/15 answers, 13/15 citations,
-  0/5 made up, 5/5 refused safely. Also from the command line: `python evaluate.py`
+  0/5 made up, 5/5 refused safely. After fixing the two causes (who-questions, number-check quote): 15/15 answers,
+  15/15 citations, 0/5 made up, 5/5 refused (two runs). Also from the command line: `python evaluate.py`
 - Cited-passage page (`/cite`): tapping a citation opens that page's text with the exact sentences the answer
   used highlighted, plus the original PDF at that page on big screens
 - Thumbs up / down under each answer, totals on `/admin`. Counts only (split into answered and
