@@ -43,19 +43,39 @@ See it yourself: `git log before-hackathon..main --oneline`
   and the document the office should publish next to answer the most of them (keyword rules, no AI, offline)
 - Kannada (Online mode only): a typed Kannada question is translated to English by Gemini (question text only),
   searched in the English documents, and answered in Kannada with the same citations and checks. In Privacy
-  mode it says Kannada needs Online mode instead of guessing
+  mode it says Kannada needs Online mode instead of guessing. (Online mode is switched off for the final round,
+  see "Final round" below.)
+- **Latest facts** (`latest_facts.py`): staff type a short fact on `/admin` ("The principal is ...") and Bella
+  answers from it at once, word for word, ahead of older documents, with an "updated <date>" citation
+- **Office answers**: when Bella can't answer, she says the question was passed to the office; staff type the
+  answer on `/admin` (no document needed) and Bella answers it from the next question on, also when reworded
+- **Two voices**: Rabbit (Kokoro, on the laptop) or Turbo (the browser's own voice), one switch, remembered
+  per device, with a clear message and a one-tap swap if a voice fails
+- **Staff logins and areas** (`staff.py`): the Admin creates staff accounts and gives each person areas
+  ("Bus routes", "CSE department"); a Bus Incharge can change only bus items, a HOD only their department.
+  Passwords are stored only as salted PBKDF2 hashes; 5 wrong tries lock the name for 5 minutes
+- **Today's notice vs a saved fact**: a today-only notice about the same thing as a saved fact is read out with
+  it ("Today's notice: ... Normally: ..."), so the small AI can't mix the two times
+
+## Final round setup
+
+- `settings.json` has two switches: `"online_mode": false` (Gemini and the Online switch are off; everything runs
+  on the laptop, nothing is sent out) and `"live_crowd": true` (cameras and head-counts on).
+- Accuracy on the built-in test (`/admin` → Run evaluation, local AI): **15/15 correct answers, 15/15 correct
+  citations, 0/5 made up, 5/5 refused safely**. Our extra question sets: hard 27/27, loosely worded 20/20,
+  never-seen 15/15, one-word 21/21.
 
 ## What it does
 
 - **Live head-counts** per place using a YOLO person detector.
 - **Busy / quiet levels** and a "usually quietest / busiest" hint from saved count history.
-- **Ask the help desk** by text or voice; it answers from the live counts plus a plain-text info file.
+- **Ask the help desk** by text or voice; it answers from the live counts and the college's documents.
 - **College document assistant (RAG)**: the assistant answers **only** from documents the college uploads
   (PDF, TXT or MD), shows the **document name and page** for every answer, and says
   "I could not find this in the college documents" instead of guessing. Numbers and times in an answer are
   checked against the document; if the AI made one up, the exact sentence from the document is shown instead.
-- **Documents admin page** at `/admin` (laptop only): upload or remove documents, and see the questions
-  the assistant could not answer, so the office knows which document to add next.
+- **Admin page** at `/admin` (laptop only, staff log in): upload or remove documents, add latest facts, answer
+  the questions the assistant could not answer, manage staff accounts and who may change what.
 - **Plan my visit**: give a list of places and it suggests an order with estimated waits.
 - **Smart Wait**: get a chime when a place you are waiting for becomes quiet.
 - **Phone QR code** so visitors on the same Wi-Fi can open the dashboard on their phones.
@@ -174,8 +194,13 @@ In a text file, write `--- page 2 ---` to start a new page so citations show the
 python test_public_limits.py
 python test_plan_visit.py
 python test_rag.py
+python test_floor_map.py
+python test_latest_facts.py
+python test_voice_modes.py
+python test_staff_roles.py
 ```
-All three run in a few seconds with no cameras and no internet. `test_rag.py` uses a fake AI, so it does not need Ollama.
+All seven run in a few seconds with no cameras and no internet, using temporary files (real accounts, facts and
+documents are never touched). They use a fake AI or none, so they do not need Ollama.
 
 ## Honest limitations
 
@@ -187,6 +212,7 @@ All three run in a few seconds with no cameras and no internet. `test_rag.py` us
 - History is only as good as the hours the app was actually running.
 - Wait times are simple estimates (people × minutes per person), not real queue measurements.
 - Tested on Windows only. Linux/macOS should work but are untested.
+- Staff logins are kept in memory: restarting the app logs everyone out. The `/admin` page opens only on the laptop.
 - Some firewalls or antivirus programs block phones from reaching port 8000 on hotspots; allow it if phones can't connect.
 - This is a hackathon project, not a certified safety or medical system.
 
