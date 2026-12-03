@@ -544,10 +544,39 @@ def is_not_found(text):
     low = (text or "").lower()
     return any(p in low for p in ("could not find", "couldn't find", "do not know", "don't know",
                                   "not mentioned", "not in the documents", "no information", "not listed",
-                                  "not provided", "in the facts", "facts or notices", "not available in")) or bool(
+                                  "not provided", "in the facts", "facts or notices", "not available in",
+                                  "do not contain", "does not contain", "do not specify", "does not specify",
+                                  "not specified")) or bool(
         # "There is no scholarship mentioned in the documents" is a guess about what is missing, not an answer
         re.search(r"\b(no|not|nothing)\b[^.]{0,60}\b(mentioned|stated|listed|given|found)\b", low)
         or re.search(r"\b(documents|passages|facts) (provided|given)\b", low))
+
+
+# Where an answer can be cut: after a sentence or ";", or before ", but / however / although ..."
+_ANSWER_PARTS = re.compile(r"(?<=[.!?])\s+|;\s*|,\s*(?=(?:but|however|although|though|yet)\b)", re.I)
+
+
+def drop_hedge(question, text):
+    """The small AI often answers correctly and then adds a useless tail:
+    "...minimum attendance of 85% in each course; however, no exact time is provided in the facts given."
+    Keep the answer, drop the tail. The text is returned unchanged (so it is still treated as "not found") when
+    it STARTS with "I could not find...", or when the tail names something the question asked for that the
+    answer part lacks ("The campus has Wi-Fi, but the password is not listed" for "What is the wifi password?")."""
+    if not text or not is_not_found(text):
+        return text
+    seps = list(_ANSWER_PARTS.finditer(text))
+    starts = [0] + [m.end() for m in seps]
+    ends = [m.start() for m in seps] + [len(text)]
+    for i, (a, b) in enumerate(zip(starts, ends)):
+        if is_not_found(text[a:b]):
+            if i == 0:
+                return text
+            kept = text[:ends[i - 1]].strip().rstrip(";,:").strip()
+            asked = set(_words(question))
+            if is_not_found(kept) or len(_words(kept)) < 3 or (asked & set(_words(text[a:]))) - set(_words(kept)):
+                return text
+            return kept if kept.endswith((".", "!", "?")) else kept + "."
+    return text
 
 
 def best_hits(hits, keep=0.85, limit=2):

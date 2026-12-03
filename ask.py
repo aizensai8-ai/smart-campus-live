@@ -752,6 +752,8 @@ def answer(question, zones, settings):
             source = "offline"
 
         cites = []
+        if source in ("local", "gemini") and hits and not watch_zone:
+            text = rag.drop_hedge(question, text)   # keep a right answer that ends with "...not given in the facts"
         if source in ("local", "gemini") and rag.is_not_found(text) and not watch_zone:
             text = rag.NOT_FOUND.format(desk=_desk(settings))
             rag.log_unanswered(settings, question)
