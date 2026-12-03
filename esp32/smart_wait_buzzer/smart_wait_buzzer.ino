@@ -26,9 +26,27 @@ void buzzerOff() {
   digitalWrite(BUZZER_PIN, LOW);
 }
 
+// Reads the digits after "V" one by one. Waits up to 200 ms for them; stops at the first non-digit
+// (the newline). No digits = keep the old volume.
+int readNumber() {
+  int value = 0;
+  bool gotDigit = false;
+  unsigned long start = millis();
+  while (millis() - start < 200) {
+    int c = Serial.read();              // -1 = nothing yet
+    if (c < 0) continue;
+    if (c < '0' || c > '9') break;      // the newline ends the number
+    value = value * 10 + (c - '0');
+    gotDigit = true;
+    if (value > 100) value = 100;
+    start = millis();
+  }
+  return gotDigit ? value : volumePercent;
+}
+
 void setup() {
   Serial.begin(115200);
-  Serial.setTimeout(50);      // read "V12" numbers quickly
+
   pinMode(RELAY_PIN, OUTPUT);
   pinMode(BUZZER_PIN, OUTPUT);
   digitalWrite(RELAY_PIN, HIGH);   // Relay OFF (active-low)
@@ -41,7 +59,9 @@ void loop() {
     char command = Serial.read();
 
     if (command == 'V' || command == 'v') {
-      volumePercent = constrain((int)Serial.parseInt(), 0, 100);
+      // Read ONCE into a variable: constrain() is a macro that would call readNumber() up to 3 times
+      int wanted = readNumber();
+      volumePercent = constrain(wanted, 0, 100);
       Serial.print("Volume: ");
       Serial.print(volumePercent);
       Serial.println("%");
