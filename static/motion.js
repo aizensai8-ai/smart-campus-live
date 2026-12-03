@@ -117,7 +117,9 @@
     // Hero: the map drifts slower than the page, the words fade as you leave
     gsap.to(".hero-map", { yPercent: -10, scale: 0.97, ease: "none",
       scrollTrigger: { trigger: ".hero", start: "top top", end: "bottom top", scrub: true } });
-    gsap.to(".hero-copy", { yPercent: -18, autoAlpha: 0.15, ease: "none",
+    // opacity, NOT autoAlpha: autoAlpha read the copy as invisible while the page still hid it during font
+    // loading (motion-pending), so on wide screens the whole left side stayed invisible
+    gsap.fromTo(".hero-copy", { yPercent: 0, opacity: 1 }, { yPercent: -18, opacity: 0.15, ease: "none", immediateRender: false,
       scrollTrigger: { trigger: ".hero", start: "top top", end: "bottom top", scrub: true } });
 
     // The live-numbers board tilts up into place
