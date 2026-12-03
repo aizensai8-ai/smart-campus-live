@@ -185,6 +185,20 @@ html.motion-on .stat, html.motion-on .panel-card { animation: none; }
 .text-button { font: inherit; font-size: 0.82rem; font-weight: 600; background: none; border: 1px solid var(--line); border-radius: 999px; padding: 5px 12px; color: var(--accent-dark); cursor: pointer; }
 .text-button:hover { background: rgba(201, 100, 66, 0.1); }
 .admin-hint { color: var(--muted); font-size: 0.9rem; margin-top: 12px; }
+/* Accuracy test: a small departure board of four numbers */
+.eval-board { display: grid; grid-template-columns: repeat(4, 1fr); gap: 2px; margin-top: 16px; border-radius: 16px; overflow: hidden; background: var(--board); }
+.eval-stat { display: flex; flex-direction: column; gap: 6px; padding: 16px 16px 14px; background: var(--board); }
+.eval-num { font-family: var(--font-mono); font-size: 2rem; font-weight: 700; color: var(--board-num); letter-spacing: -0.02em; }
+.eval-name { font-family: var(--font-mono); font-size: 0.72rem; text-transform: uppercase; letter-spacing: 0.08em; color: var(--board-muted); }
+.eval-stat.is-bad .eval-num { color: #ff8a7a; }
+.eval-stat.is-bad.is-zero .eval-num { color: #9be3a6; }
+.eval-when { margin-top: 10px; }
+.eval-details { margin-top: 10px; }
+.eval-details summary { cursor: pointer; font-weight: 600; color: var(--accent-dark); padding: 6px 0; }
+.eval-rows li, #eval-rows li { padding-left: 12px; border-left: 3px solid transparent; }
+#eval-rows li.eval-pass { border-left-color: #3c9a5f; }
+#eval-rows li.eval-fail { border-left-color: #c94f3f; }
+.pill-button:disabled { opacity: 0.6; cursor: progress; }
 
 @media (max-width: 960px) {
   .stat:nth-child(2) { border-right: none; }
@@ -195,6 +209,7 @@ html.motion-on .stat, html.motion-on .panel-card { animation: none; }
   .hero { padding: 10px 0 16px; }
   .float-pill { right: 14px; bottom: 14px; padding: 11px 16px 11px 12px; font-size: 14px; }
   .admin-top, .admin-main { padding-left: 16px; padding-right: 16px; }
+  .eval-board { grid-template-columns: repeat(2, 1fr); }
 }
 @media (prefers-reduced-motion: reduce) {
   .float-pill, .float-pill:hover { transition: none; transform: none; }

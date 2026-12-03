@@ -433,8 +433,8 @@ def quoted_answer(question, hits):
     if not hits:
         return ""
     q_words = set(_words(question))
-    lines = [l.strip(" -•\t") for l in hits[0]["text"].splitlines()[1:] if len(l.strip()) > 3]
-    lines = lines or [hits[0]["text"].strip()]
+    lines = [" ".join(l.split()).strip(" -•") for l in hits[0]["text"].splitlines()[1:] if len(l.strip()) > 3]
+    lines = lines or [" ".join(hits[0]["text"].split())]   # PDF text can hold tabs: show clean single spaces
     ranked = sorted(lines, key=lambda l: -len(q_words & set(_words(l))))
     picked = [l for l in ranked[:2] if q_words & set(_words(l))] or ranked[:1]
     return " ".join(l if l.endswith((".", "?", "!")) else l + "." for l in picked)
@@ -492,7 +492,20 @@ def _unanswered_file(settings):
     return BASE_DIR / f"unanswered_{theme_name(settings)}.json"
 
 
+_quiet = threading.local()   # set while the accuracy test runs, so test questions never reach the office's list
+
+
+class unanswered_log_paused:
+    def __enter__(self):
+        _quiet.on = True
+
+    def __exit__(self, *exc):
+        _quiet.on = False
+
+
 def log_unanswered(settings, question):
+    if getattr(_quiet, "on", False):
+        return
     path = _unanswered_file(settings)
     with _lock:
         try:

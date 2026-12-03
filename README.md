@@ -30,6 +30,10 @@ See it yourself: `git log before-hackathon..main --oneline`
 - Real CBIT documents (NAAC SSR, IIQA, Mandatory Disclosures, VTU 2022 regulations, CBIT web pages)
 - Staff-notice and live-camera citations; stricter refusals for topics in no document
 - New interface: live campus map, departure-board animations, privacy story (all offline, no outside requests)
+- Accuracy scoreboard: `eval/questions.json` (20 questions: 15 answerable with expected answer, document and page,
+  5 out-of-scope) and a **Run evaluation** button on `/admin` that scores correct answers, correct citations,
+  made-up answers and safe refusals. First run (local AI, Privacy mode): 13/15 answers, 13/15 citations,
+  0/5 made up, 5/5 refused safely. Also from the command line: `python evaluate.py`
 
 ## What it does
 

@@ -39,6 +39,7 @@ os.chdir(BASE_DIR)                       # So the model file and video files are
 
 import ask                              # noqa: E402  (imported after changing folder on purpose)
 import esp32_alert                      # noqa: E402
+import evaluate                         # noqa: E402
 import history                          # noqa: E402
 import kokoro_tts                       # noqa: E402
 import notices                          # noqa: E402
@@ -351,6 +352,20 @@ def clear_unanswered(request: Request):
     _laptop_only(request, "The unanswered questions log")
     rag.clear_unanswered(SETTINGS)
     return {"questions": []}
+
+
+@app.get("/api/eval")
+def eval_status(request: Request):
+    _laptop_only(request, "The accuracy test")
+    return {"progress": evaluate.progress(), "result": evaluate.last_result()}
+
+
+@app.post("/api/eval")
+def eval_start(request: Request):
+    _laptop_only(request, "The accuracy test")
+    # No live cameras in the test: every question is answered from the documents only, the same way each time.
+    started = evaluate.start_in_background(SETTINGS, {})
+    return {"started": started, "progress": evaluate.progress()}
 
 
 @app.get("/documents/{name}")

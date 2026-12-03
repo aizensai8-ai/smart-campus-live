@@ -126,6 +126,8 @@ def run_tests():
             assert len(notices.list_notices()) == 1
 
             assert phone.get("/api/qr", headers=spoof).status_code == 403
+            assert phone.get("/api/eval", headers=spoof).status_code == 403
+            assert phone.post("/api/eval", headers=spoof).status_code == 403
 
             # 3. Phone status & HTML enforce ghost_view=True and hide restricted controls.
             st = phone.get("/api/status", headers=spoof).json()

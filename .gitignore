@@ -11,3 +11,6 @@ unanswered_*.json
 
 # Real college PDFs: the college's own files (re-downloadable, one is 42 MB), kept out of Git
 documents/campus/*.pdf
+
+# Accuracy test results (re-created by "Run evaluation")
+eval/last_result.json
