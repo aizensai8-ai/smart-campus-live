@@ -2,9 +2,9 @@
 esp32_alert.py - tells the ESP32 to beep when a Smart Wait alert fires (USB serial).
 
 The ESP32 sketch is in esp32/smart_wait_buzzer/. Volume comes from "buzzer_volume" in settings.json
-(percent, default 1 = barely audible, good for a quiet room).
+(percent, decimals allowed: 1, 0.5, 0.05 ... default 1).
 Test it alone:   venv\\Scripts\\python.exe esp32_alert.py          (volume from settings.json)
-                 venv\\Scripts\\python.exe esp32_alert.py 20       (try 20% volume)
+                 venv\\Scripts\\python.exe esp32_alert.py 20       (try 20% volume, or 0.1 for very quiet)
 """
 
 import json
@@ -28,20 +28,21 @@ def port_from_settings(settings_file: str = "settings.json") -> str:
     return _settings(settings_file).get("esp32_port") or DEFAULT_PORT
 
 
-def clamp_volume(volume) -> int:
+def clamp_volume(volume) -> float:
+    """Percent, 0 to 100, decimals allowed down to 0.01 (e.g. 0.05 = very quiet)."""
     try:
-        return max(0, min(100, int(volume)))
+        return round(max(0.0, min(100.0, float(volume))), 2)
     except (TypeError, ValueError):
         return DEFAULT_VOLUME
 
 
-def volume_from_settings(settings_file: str = "settings.json") -> int:
+def volume_from_settings(settings_file: str = "settings.json") -> float:
     return clamp_volume(_settings(settings_file).get("buzzer_volume", DEFAULT_VOLUME))
 
 
 def alert_bytes(volume=DEFAULT_VOLUME) -> bytes:
     """What is sent: the volume first ("V1"), then "2" = 3-second beep."""
-    return f"V{clamp_volume(volume)}\n2".encode("ascii")
+    return f"V{clamp_volume(volume):g}\n2".encode("ascii")
 
 
 def trigger_smart_wait_alert(port: str = DEFAULT_PORT, baudrate: int = 115200, volume=DEFAULT_VOLUME) -> bool:
