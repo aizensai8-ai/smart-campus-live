@@ -21,6 +21,10 @@ Source: VTU 2022 Scheme Regulations, page 22 and page 33.
 To pass a course you need all three: at least 40% of the CIE (internal) marks, at least 35% of the SEE (semester end exam) marks, and at least 40% of the CIE and SEE marks added together. CIE and SEE each carry a maximum of 50 marks.
 Source: VTU 2022 Scheme Regulations, page 32.
 
+## Internal marks (CIE) are out of how much? The final exam (SEE) is out of how many marks? What is the maximum marks weightage of CIE and SEE?
+In each course, CIE (internal) marks are out of a maximum of 50, and SEE (semester end exam) marks are out of a maximum of 50.
+Source: VTU 2022 Scheme Regulations, page 32.
+
 ## How much do I need in internals (CIE) to pass? What are the CIE pass marks or internal pass marks (minimum CIE marks to be secured for passing)?
 You need at least 40% of the maximum CIE (internal) marks in each course. CIE carries a maximum of 50 marks.
 Source: VTU 2022 Scheme Regulations, page 32.

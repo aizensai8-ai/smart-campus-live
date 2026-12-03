@@ -409,6 +409,9 @@ _STUDENT_WORDS = [
     (re.compile(r"\bwardens?\b|\bhostel (?:in ?charge|head|incharge)\b", re.I), "Hostel Administrative Officer"),
     (re.compile(r"\binternals?\b.{0,30}\bout of\b|\bout of\b.{0,30}\binternals?\b", re.I),
      "maximum CIE marks weightage"),
+    (re.compile(r"\b(?:SEE|externals?|final exams?|semester end exams?)\b.{0,30}\bout of\b"
+                r"|\bout of\b.{0,30}\b(?:SEE|externals?|final exams?|semester end exams?)\b", re.I),
+     "maximum SEE marks weightage"),
     (re.compile(r"\bpass(?:ing)? marks?\b|\bmarks?\b.{0,25}\bpass\b|\bpass\b.{0,25}\bmarks?\b", re.I),
      "minimum marks to be secured for passing"),
     (re.compile(r"\binternals?\b.{0,40}\b(?:write|appear|sit|eligib\w*)\b"
