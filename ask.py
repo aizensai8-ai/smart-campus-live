@@ -127,9 +127,10 @@ ZONE_ALIASES = {
 def detect_watch_intent(question, zones):
     """Returns zone_id if the user is asking to be alerted when a place becomes quiet."""
     low = (question or "").lower()
+    usual_time = re.search(r"\b(quietest|busiest|least busy|least crowded)\b", low)   # "when is it quietest?" = usual hours
     wants_alert = (
         any(v in low for v in ALERT_VERBS) and any(q in low for q in QUIET_WORDS)
-    ) or ("when" in low and any(q in low for q in QUIET_WORDS)) or ("quiet" in low and "alert" in low)
+    ) or ("when" in low and not usual_time and any(q in low for q in QUIET_WORDS)) or ("quiet" in low and "alert" in low)
     if not wants_alert:
         return None
     for zid, zone in zones.items():
@@ -633,7 +634,9 @@ def _asks_about_crowd(question):
     return any(re.search(rf"\b{re.escape(w)}\b", low) for w in CROWD_WORDS)
 
 
-LIVE_STATUS_WORDS = ("busy", "crowd", "crowded", "rush", "packed", "full", "quiet", "empty")
+LIVE_STATUS_WORDS = ("busy", "crowd", "crowded", "rush", "packed", "full", "quiet", "empty", "quietest", "busiest")
+# A crowd question that names no place ("is it crowded right now?", "how busy is the campus?", "which place is quiet?")
+GENERAL_CROWD_RE = re.compile(r"\b(is it|it is|how busy|campus|anywhere|places?|which (?:one|area|spot)|quietest|busiest)\b")
 HOURS_RE = re.compile(r"\b(timings?|hours|open|opens|opening|close|closes|closing|working)\b", re.I)
 
 
@@ -646,6 +649,8 @@ def _live_status_answer(question, zones, detected_watch):
     if not (any(re.search(rf"\b{w}\b", low) for w in LIVE_STATUS_WORDS) or "how many people" in low):
         return None
     named = [zone for zid, zone in zones.items() if zid.lower() in low or zone.status()["name"].lower() in low]
+    if not named and GENERAL_CROWD_RE.search(low):
+        return _all_places_answer(zones)
     if len(named) != 1:
         return None
     s = named[0].status()
@@ -665,6 +670,72 @@ def _live_status_answer(question, zones, detected_watch):
                  f"and busiest around {history._hour_label(busy)}.")
     return {"answer": text, "source": "live",
             "citations": [{"label": "Live camera count, " + time.strftime("%I:%M %p").lstrip("0"), "live": True}]}
+
+
+def _watch_answer(zone_id, zones):
+    """ "Tell me when the Library is quiet": the alert is set from the question alone, so the reply is a fixed sentence
+    with the same rule the alert uses (below 30% for 15 seconds, static/smart_wait.js). The small AI added made-up
+    lines like "far below its usual quietest time of 7 PM"."""
+    if not zone_id or zone_id not in zones:
+        return None
+    s = zones[zone_id].status()
+    text = f"Okay, I will alert you when the {s['name']} stays quiet (below 30%) for 15 seconds."
+    if s["online"] and not s.get("spot_mode"):
+        text += f" Right now it is {s['percent']}% full."
+    elif not s["online"]:
+        text += " Its camera is offline right now, so the alert waits until it is back."
+    return {"answer": text, "source": "live", "watch_zone": zone_id, "watch_zone_name": s["name"],
+            "citations": [{"label": "Live camera count, " + time.strftime("%I:%M %p").lstrip("0"), "live": True}]}
+
+
+def _all_places_answer(zones):
+    """ "Is it crowded right now?" / "Which place is quiet?" (no place named): every camera place in one fixed line.
+    The small AI called a 20%-full Library "moderately busy" and made up "usually quietest around 7 PM"."""
+    parts, online = [], []
+    for zone in zones.values():
+        s = zone.status()
+        if not s["online"]:
+            parts.append(f"{s['name']}: camera offline")
+        elif s.get("spot_mode"):
+            parts.append(f"{s['name']}: {'occupied' if s['count'] > 0 else 'free'}")
+        else:
+            people = "person" if s["count"] == 1 else "people"
+            parts.append(f"{s['name']}: {s['count']} {people}, {s['percent']}% full, {LEVEL_WORDS[s['level']]}")
+            online.append(s)
+    text = "Right now: " + ". ".join(parts) + "."
+    if len(online) >= 2:
+        quiet = min(online, key=lambda s: s["percent"])
+        text += f" Quietest right now: the {quiet['name']}."
+    return {"answer": text, "source": "live",
+            "citations": [{"label": "Live camera count, " + time.strftime("%I:%M %p").lstrip("0"), "live": True}]}
+
+
+def _live_parked_answer(question, settings):
+    """Live crowd PARKED ("live_crowd": false, no cameras): "Is the Library busy?" or "Tell me when the Library is
+    quiet" must get an honest fixed sentence. Sent to the small AI, it answered with an exam rule."""
+    low = (question or "").lower()
+    asks_status = any(re.search(rf"\b{w}\b", low) for w in LIVE_STATUS_WORDS) or "how many people" in low
+    usual_time = re.search(r"\b(quietest|busiest|least busy|least crowded)\b", low)
+    asks_alert = (any(v in low for v in ALERT_VERBS) and any(q in low for q in QUIET_WORDS)) or \
+                 ("when" in low and not usual_time and any(q in low for q in QUIET_WORDS))
+    if not (asks_status or asks_alert):
+        return None
+    named = []
+    for z in settings.get("zones") or []:
+        zid, name = str(z.get("id", "")).lower(), str(z.get("name", ""))
+        words = set(ZONE_ALIASES.get(zid, ())) | {zid, name.lower()}
+        if any(re.search(rf"\b{re.escape(w)}\b", low) for w in words if w):
+            named.append(name)
+    if not named and asks_status and GENERAL_CROWD_RE.search(low):
+        return {"answer": "I can't tell how busy places are right now: live crowd counting is switched off on this "
+                          "dashboard, so no camera is counting.", "source": "rules", "citations": []}
+    if len(named) != 1:
+        return None
+    name = named[0]
+    what = (f"set a quiet alert for the {name}" if asks_alert else
+            f"say when the {name} is usually quiet or busy" if usual_time else f"tell how busy the {name} is right now")
+    return {"answer": f"I can't {what}: live crowd counting is switched off on this dashboard, so no camera is "
+                      f"counting. Please check at the {name} itself.", "source": "rules", "citations": []}
 
 
 def _room_answer(question, settings):
@@ -776,7 +847,8 @@ def answer(question, zones, settings):
     matched_places = match_visit_places(question, settings)
     if not (detected_watch and len(matched_places) <= 1) and is_plan_request(question, matched_places):
         return _answer_plan(question, zones, settings, matched_places, privacy_mode, key)
-    live_answer = _live_status_answer(question, zones, detected_watch)
+    live_answer = (_watch_answer(detected_watch, zones) or _live_status_answer(question, zones, detected_watch)
+                   or (None if zones else _live_parked_answer(question, settings)))
     if live_answer:
         return live_answer
     room_answer = _room_answer(question, settings) or _place_answer(question, settings)

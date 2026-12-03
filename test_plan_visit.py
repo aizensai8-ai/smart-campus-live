@@ -369,8 +369,33 @@ class PlanVisitUnitTests(unittest.TestCase):
         test_stops_strictly_chronological()
 
 
+def test_crowd_questions_fixed_answers():
+    """Crowd questions never reach the small AI: it answered "Is it crowded right now?" with an exam rule."""
+    zones = {"library": FakeZone("library", "Library", count=12, capacity=60),
+             "canteen": FakeZone("canteen", "Canteen", count=40, capacity=80)}
+    out = ask.answer("Is it crowded right now?", zones, CAMPUS)
+    assert out["source"] == "live" and "Library: 12 people, 20% full" in out["answer"], out
+    assert "Quietest right now: the Library" in out["answer"], out
+    assert ask.answer("Which place is quiet now?", zones, CAMPUS)["source"] == "live"
+    out = ask.answer("Tell me when Library is quiet", zones, CAMPUS)
+    assert out["source"] == "live" and out["watch_zone"] == "library" and "below 30%" in out["answer"], out
+    assert ask.detect_watch_intent("when is the library quietest", zones) is None      # usual hours, not an alert
+    assert ask.detect_watch_intent("let me know when the canteen is free", zones) == "canteen"
+    assert ask.GENERAL_CROWD_RE.search("which bus is full") is None                      # not a camera question
+    # Live crowd PARKED (no cameras): an honest fixed sentence, never the AI
+    for question, words in (("Is the library busy right now?", "how busy the Library"),
+                            ("Tell me when Library is quiet", "quiet alert for the Library"),
+                            ("when is the canteen quietest", "usually quiet or busy"),
+                            ("Is it crowded right now?", "how busy places are")):
+        out = ask.answer(question, {}, CAMPUS)
+        assert out["source"] == "rules" and words in out["answer"] and "switched off" in out["answer"], (question, out)
+    assert ask._live_parked_answer("What are the library timings?", CAMPUS) is None
+    assert ask._live_parked_answer("Is there free wifi in the library?", CAMPUS) is None
+
+
 def main():
     t0 = time.perf_counter()
+    test_crowd_questions_fixed_answers()
     test_order_rules()
     test_closed_places()
     test_ties()
