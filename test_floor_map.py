@@ -94,6 +94,7 @@ def main():
     bad_grounds = [
         (dict(good_grounds, start="nowhere"), "start"),
         (dict(good_grounds, places=[dict(good_place, icon="unicorn")]), "icon"),
+        (dict(good_grounds, places=[dict(good_place, floors=40)]), "floors"),
         (dict(good_grounds, roads=[["n1", "n9"]]), "road"),
         (dict(good_grounds, nodes={"n1": [20, 20], "n2": [900, 40]}), "inside"),
         (dict(good_grounds, places=[dict(good_place, kind="castle")]), "kind"),

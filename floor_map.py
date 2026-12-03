@@ -109,6 +109,10 @@ def _check_grounds(grounds):
         for key in ("zone", "say"):
             if p.get(key):
                 place[key] = str(p[key]).strip()[:60]
+        if p.get("floors") is not None:
+            if not isinstance(p["floors"], int) or not 1 <= p["floors"] <= 8:
+                raise ValueError(f"{name}: floors must be a whole number from 1 to 8 (how tall it is drawn)")
+            place["floors"] = p["floors"]
         if p.get("icon"):
             if p["icon"] not in PLACE_ICONS:
                 raise ValueError(f"{name}: icon must be one of {sorted(PLACE_ICONS)}")

@@ -105,57 +105,80 @@
 .floor-map[data-view="campus"] .fm-lift:hover, .floor-map[data-view="campus"] .fm-lift:focus-within { opacity: 1; }
 .floor-map[data-view="campus"] .fm-legend-block, .floor-map[data-view="block"] .fm-legend-campus { display: none; }
 
-/* Campus grounds: a printed site plan. Paper land inside the campus wall, white roads with a kerb, lawns with
-   mowing stripes and round trees, buildings raised off the ground with a lit roof, dark signboard labels. */
-.fm-outside { fill: #e8dfcc; }
-.fm-land { fill: #f6efe2; stroke: #c8b693; stroke-width: 2.5; }
-.fm-lawn { fill: #d4e3c4; stroke: #bcd1aa; stroke-width: 1; }
-.fm-pitch { fill: #a3c98c; stroke: #8fb978; stroke-width: 1; }
-.fm-lawn-stripes { pointer-events: none; }
-.fm-pitch-line { fill: none; stroke: rgba(255, 255, 255, 0.85); stroke-width: 1.2; }
-.fm-tree-shadow { fill: rgba(42, 66, 36, 0.2); }
-.fm-tree { fill: #84ac72; stroke: #6f9860; stroke-width: 0.8; }
-.fm-tree-hi { fill: rgba(255, 255, 255, 0.2); }
-.fm-lot { fill: #dcd4c4; stroke: #c7bca6; stroke-width: 1; }
-.fm-bay { stroke: #fbf7ef; stroke-width: 1.1; }
-.fm-aisle { stroke: #f1e8d6; stroke-width: 1; stroke-dasharray: 4 5; }
-.fm-area-label { font-family: var(--font-mono); font-size: 9.5px; font-weight: 700; letter-spacing: 2px; pointer-events: none;
-  paint-order: stroke; stroke-width: 4px; stroke-linejoin: round; }
-.fm-area-label[data-kind="green"] { fill: #3f6c4c; stroke: #d4e3c4; }
-.fm-area-label[data-kind="open"] { fill: #fff; stroke: #8fb978; stroke-width: 3px; }
+/* Campus: a small 3D model on a slab of terracotta earth. Light from the back-left, shadows to the right. */
+.floor-map[data-view="campus"] .fm-scroll { background: radial-gradient(120% 90% at 50% 40%, #fdf9f1 0%, #f1e8d6 100%); }
+.fm-table-shadow { fill: rgba(80, 48, 22, 0.28); }
+.fm-earth-base { fill: #9a5a39; }
+.fm-earth-front { fill: url(#fm-earth); stroke: url(#fm-earth); stroke-width: 0.6; }
+.fm-earth-right { fill: #a2603f; stroke: #a2603f; stroke-width: 0.6; }
+.fm-strata { fill: none; stroke: rgba(255, 228, 200, 0.22); stroke-width: 1; }
+.fm-land { fill: url(#fm-ground); stroke: #d9c7a5; stroke-width: 1.2; }
+.fm-lawn { fill: #cfe0bb; stroke: #b6cd9f; stroke-width: 1; }
+.fm-pitch { fill: #9fc787; stroke: #89b571; stroke-width: 1; }
+.fm-pitch-line { fill: none; stroke: rgba(255, 255, 255, 0.9); stroke-width: 1.1; }
+.fm-lot { fill: #d9d1c3; stroke: #c6baa4; stroke-width: 1; }
+.fm-bay { stroke: #fbf7ef; stroke-width: 1; }
+.fm-aisle { stroke: #efe6d4; stroke-width: 1; stroke-dasharray: 4 5; }
 .fm-road-kerb, .fm-road, .fm-road-line { fill: none; stroke-linecap: round; stroke-linejoin: round; pointer-events: none; }
-.fm-road-kerb { stroke: #ddcfb4; stroke-width: 17; }
-.fm-road { stroke: #fffbf3; stroke-width: 13; }
-.fm-road-line { stroke: #ece1cc; stroke-width: 1; stroke-dasharray: 5 7; }
-.fm-bshadow { fill: rgba(74, 50, 26, 0.3); pointer-events: none; }
+.fm-road-kerb { stroke: #dccdb0; stroke-width: 12; }
+.fm-road { stroke: #fffbf4; stroke-width: 9; }
+.fm-road-line { stroke: #eadfc9; stroke-width: 0.8; stroke-dasharray: 4 6; }
+.fm-shadow { fill: rgba(78, 52, 26, 0.24); pointer-events: none; }
+.fm-tree-shadow { fill: rgba(52, 72, 40, 0.22); pointer-events: none; }
+.fm-trunk { fill: none; stroke: #8b6a4b; stroke-width: 1.5; stroke-linecap: round; }
+.fm-canopy { stroke: rgba(40, 70, 35, 0.25); stroke-width: 0.6; }
+.fm-tree { pointer-events: none; }
+/* Buildings: cream plaster, the Main block in terracotta brick */
 .fm-place { cursor: pointer; outline: none; }
-.fm-roof { fill: #fdfaf3; stroke: rgba(28, 23, 18, 0.62); stroke-width: 1; transition: fill 0.15s; }
-.fm-parapet { fill: none; stroke: rgba(28, 23, 18, 0.13); stroke-width: 1; }
-.fm-bwall { fill: #cdb995; stroke: rgba(28, 23, 18, 0.55); stroke-width: 0.8; }
-.fm-window { fill: rgba(255, 252, 244, 0.6); }
-.fm-courtyard { fill: #f3e9d6; stroke: rgba(28, 23, 18, 0.4); stroke-width: 0.9; }
-.fm-place[data-kind="block"] .fm-roof { fill: #eaa98c; stroke: var(--accent-dark); stroke-width: 1.2; }
-.fm-place[data-kind="block"] .fm-bwall { fill: #b65f3d; stroke: var(--accent-dark); }
-.fm-place[data-kind="block"] .fm-parapet { stroke: rgba(255, 255, 255, 0.35); }
-.fm-place:hover .fm-roof, .fm-place:focus-visible .fm-roof { fill: #fff; }
-.fm-place[data-kind="block"]:hover .fm-roof, .fm-place[data-kind="block"]:focus-visible .fm-roof { fill: #f0b89f; }
-.fm-place:focus-visible .fm-roof, .fm-place:focus-visible .fm-lawn, .fm-place:focus-visible .fm-lot, .fm-place:focus-visible .fm-pitch { stroke: var(--accent); stroke-width: 2.2; }
-.fm-place.is-target .fm-roof { fill: var(--accent); stroke: var(--accent-dark); }
-.fm-place.is-target .fm-bwall { fill: var(--accent-dark); }
-.fm-place.is-target .fm-lawn, .fm-place.is-target .fm-lot, .fm-place.is-target .fm-pitch { stroke: var(--accent); stroke-width: 2.4; }
-.fm-gate-arch { fill: none; stroke: var(--ink); stroke-width: 2; stroke-linecap: round; }
-.fm-pillar { fill: var(--ink); }
-.fm-pillar-cap { fill: #6d5d4c; }
-.fm-gate-label { font-family: var(--font-mono); font-size: 8.5px; font-weight: 700; letter-spacing: 1.6px; fill: var(--ink);
-  paint-order: stroke; stroke: #e8dfcc; stroke-width: 3px; }
-.fm-place.is-target .fm-gate-label { fill: var(--accent-dark); }
-.fm-compass circle { fill: #fffdf8; stroke: rgba(28, 23, 18, 0.5); stroke-width: 1; }
+.fm-bldg .fm-face-top { fill: #fdf9f2; }
+.fm-bldg .fm-face-front { fill: #ead8ba; }
+.fm-bldg .fm-face-right { fill: #d3bc95; }
+.fm-bldg polygon, .fm-roof-unit polygon, .fm-pillar polygon, .fm-canopy polygon { stroke: rgba(60, 40, 22, 0.42); stroke-width: 0.6; stroke-linejoin: round; }
+.fm-parapet { fill: none; stroke: rgba(60, 40, 22, 0.16); stroke-width: 0.8; }
+.fm-window { fill: #6f7f84; opacity: 0.62; }
+.fm-door { fill: #6a4c37; }
+.fm-canopy .fm-face-top { fill: #fffdf8; } .fm-canopy .fm-face-front { fill: #e3d2b4; } .fm-canopy .fm-face-right { fill: #cdb690; }
+.fm-roof-unit .fm-face-top { fill: #efe6d6; } .fm-roof-unit .fm-face-front { fill: #d9cbb2; } .fm-roof-unit .fm-face-right { fill: #c5b496; }
+.fm-place[data-kind="block"] .fm-bldg .fm-face-top { fill: #f3c7ad; }
+.fm-place[data-kind="block"] .fm-bldg .fm-face-front { fill: #e0a07e; }
+.fm-place[data-kind="block"] .fm-bldg .fm-face-right { fill: #c78563; }
+.fm-place[data-kind="block"] .fm-window { fill: #6b4a3a; opacity: 0.5; }
+.fm-court-dark { fill: #8a5236; stroke: rgba(60, 28, 12, 0.55); stroke-width: 0.8; }
+.fm-court-rim { fill: none; stroke: rgba(255, 236, 222, 0.7); stroke-width: 1; }
+.fm-court-floor { fill: #a9c48f; }
+.fm-court-wall { fill: #a95f40; }
+.fm-court-wall-side { fill: #8f4d31; }
+.fm-obj { transition: transform 0.22s ease; }
+.fm-obj:hover, .fm-obj:focus-visible { transform: translateY(-2px); }
+.fm-obj:focus-visible .fm-bldg .fm-face-top { stroke: var(--accent); stroke-width: 2; }
+.fm-obj.is-target { transform: translateY(-5px); }
+.fm-obj.is-target .fm-bldg .fm-face-top { fill: #ee9a76; }
+.fm-obj.is-target .fm-bldg .fm-face-front { fill: var(--accent); }
+.fm-obj.is-target .fm-bldg .fm-face-right { fill: var(--accent-dark); }
+.fm-obj.is-target .fm-window { fill: #fff1e6; opacity: 0.75; }
+.fm-place.is-target .fm-lawn, .fm-place.is-target .fm-lot, .fm-place.is-target .fm-pitch { stroke: var(--accent); stroke-width: 2.2; }
+.fm-place:hover .fm-lawn, .fm-place:hover .fm-lot, .fm-place:hover .fm-pitch { stroke-width: 2; }
+/* Cars (colour from --car), gates */
+.fm-car { pointer-events: none; }
+.fm-car-body .fm-face-top { fill: var(--car); }
+.fm-car-body .fm-face-front { fill: color-mix(in srgb, var(--car) 78%, #000); }
+.fm-car-body .fm-face-right { fill: color-mix(in srgb, var(--car) 64%, #000); }
+.fm-car-cabin .fm-face-top { fill: color-mix(in srgb, var(--car) 70%, #fff); }
+.fm-car-cabin .fm-face-front, .fm-car-cabin .fm-face-right { fill: #4f5d63; }
+.fm-pillar .fm-face-top { fill: #6d5d4c; } .fm-pillar .fm-face-front { fill: #3a3029; } .fm-pillar .fm-face-right { fill: #2a221c; }
+.fm-gate-arch { fill: none; stroke: var(--ink); stroke-width: 2.2; stroke-linecap: round; }
+.fm-place.is-target .fm-gate-arch { stroke: var(--accent); }
+.fm-hit { fill: transparent; }
+.fm-engrave { font-family: var(--font-mono); font-size: 7.5px; font-weight: 700; letter-spacing: 2px; fill: rgba(255, 238, 220, 0.9); }
+.fm-compass circle { fill: #fffdf8; stroke: rgba(28, 23, 18, 0.35); stroke-width: 1; }
 .fm-needle-n { fill: var(--accent); }
 .fm-needle-s { fill: #c4b59c; }
-.fm-compass text { font-family: var(--font-mono); font-size: 9.5px; font-weight: 700; fill: var(--ink); }
-/* Signboard labels */
+.fm-compass-n { font-family: var(--font-mono); font-size: 8.5px; font-weight: 700; fill: var(--ink); }
+/* Signs */
 .fm-pill { cursor: pointer; }
-.fm-pill-bg { fill: var(--board); stroke: rgba(255, 255, 255, 0.08); stroke-width: 1; filter: drop-shadow(0 2px 3px rgba(40, 25, 10, 0.28)); }
+.fm-pill-stem { stroke: rgba(33, 27, 22, 0.55); stroke-width: 1; }
+.fm-pill-foot { fill: var(--board); }
+.fm-pill-bg { fill: var(--board); stroke: rgba(255, 255, 255, 0.08); stroke-width: 1; filter: drop-shadow(0 3px 4px rgba(40, 25, 10, 0.3)); }
 .fm-pill:hover .fm-pill-bg { fill: #3a3029; }
 .fm-pill-name { font-family: var(--font-body); font-size: 10.5px; font-weight: 600; fill: #fff; }
 .fm-pill-icon-bg { fill: var(--accent); }
@@ -165,35 +188,41 @@
 .fm-pill-chip { fill: var(--accent); }
 .fm-pill-chip-text { font-family: var(--font-mono); font-size: 8px; font-weight: 700; letter-spacing: 1px; fill: #fff; }
 .fm-pill-status { font-family: var(--font-mono); font-size: 8.5px; font-weight: 700; letter-spacing: 0.8px; fill: var(--board-muted); }
+.fm-pill-ground .fm-pill-bg { fill: rgba(255, 253, 248, 0.92); stroke: rgba(47, 106, 74, 0.35); filter: drop-shadow(0 2px 2px rgba(40, 60, 30, 0.16)); }
+.fm-pill-ground:hover .fm-pill-bg { fill: #fff; }
+.fm-pill-ground-name { font-family: var(--font-mono); font-size: 8px; font-weight: 700; letter-spacing: 1.4px; fill: #2f6a4a; }
+.fm-pill-ground .fm-pill-icon-bg { fill: #2f7a53; }
 .fm-pill.is-target .fm-pill-bg { fill: var(--accent); stroke: #fff; stroke-width: 1.2; }
+.fm-pill.is-target .fm-pill-ground-name { fill: #fff; }
 .fm-pill.is-target .fm-pill-icon-bg, .fm-pill.is-target .fm-pill-chip { fill: #fff; }
 .fm-pill.is-target .fm-pill-icon, .fm-pill.is-target .fm-pill-chip-text { color: var(--accent); fill: var(--accent); }
 .fm-pill.is-target .fm-icon-cut { fill: #fff; }
 .fm-pill.is-target .fm-icon-p { fill: var(--accent); }
 .fm-pill.is-target .fm-pill-status { fill: #fff; }
-/* Live crowd: a soft glow on the ground round the building, and the level under its name (colours of the live cards) */
-.fm-live-glow { opacity: 0.5; pointer-events: none; fill: var(--offline); }
+.fm-pill.is-target .fm-pill-stem { stroke: var(--accent); stroke-width: 1.4; }
+/* Live crowd: a soft coloured glow on the ground, and the level under the name (colours of the live cards) */
+.fm-live-glow { opacity: 0.55; pointer-events: none; fill: var(--offline); }
 .fm-live-glow[data-level="low"] { fill: var(--low); }
 .fm-live-glow[data-level="medium"] { fill: var(--medium); }
 .fm-live-glow[data-level="high"] { fill: var(--high); }
-.fm-live-glow[data-level="offline"] { opacity: 0.22; }
+.fm-live-glow[data-level="offline"] { opacity: 0.2; }
 .fm-pill[data-level="low"] .fm-pill-status { fill: #8fdab0; }
 .fm-pill[data-level="medium"] .fm-pill-status { fill: #f2c46b; }
 .fm-pill[data-level="high"] .fm-pill-status { fill: #ff9384; }
 /* Route from the Main Gate */
-.fm-route-casing { fill: none; stroke: #fff; stroke-width: 9; stroke-linecap: round; stroke-linejoin: round; opacity: 0.9; }
-.fm-route.fm-route-campus { stroke-width: 4.6; stroke-dasharray: 0.1 9; }
-.fm-you-ring { fill: none; stroke: var(--ink); stroke-width: 1.5; opacity: 0.4; }
-.fm-goal-ring { fill: rgba(255, 255, 255, 0.9); stroke: var(--accent); stroke-width: 1.6; filter: drop-shadow(0 2px 2px rgba(60, 30, 15, 0.3)); }
-.fm-legend .k-building { background: #fdfaf3; box-shadow: inset 0 0 0 1.5px #b9a993; } .fm-legend .k-block { background: #e0916f; }
-.fm-legend .k-green { background: #84ac72; border-radius: 50%; } .fm-legend .k-pitch { background: #a3c98c; }
+.fm-route-casing { fill: none; stroke: #fff; stroke-width: 7; stroke-linecap: round; stroke-linejoin: round; opacity: 0.95; }
+.fm-route.fm-route-campus { stroke-width: 4; stroke-dasharray: 0.1 7.5; }
+.fm-you-ring { fill: none; stroke: var(--ink); stroke-width: 1.4; opacity: 0.45; }
+.fm-goal-ring { fill: rgba(255, 255, 255, 0.92); stroke: var(--accent); stroke-width: 1.5; }
+.fm-legend .k-building { background: #fdf9f2; box-shadow: inset 0 0 0 1.5px #b9a993; } .fm-legend .k-block { background: #e0a07e; }
+.fm-legend .k-green { background: #84ac72; border-radius: 50%; } .fm-legend .k-pitch { background: #9fc787; }
 .fm-legend .k-live { background: var(--low); border-radius: 50%; box-shadow: 0 0 0 3px rgba(47, 122, 83, 0.3); }
 @media (prefers-reduced-motion: no-preference) {
-  .fm-place.is-target .fm-roof { animation: fm-roof-glow 1.6s ease-in-out infinite; }
   .fm-live-glow:not([data-level="offline"]) { animation: fm-breathe 2.4s ease-in-out infinite; }
   .fm-you-ring.is-moving { animation: fm-ripple 1.8s ease-out infinite; transform-box: fill-box; transform-origin: center; }
+  .fm-pill.is-target { animation: fm-bob 2.2s ease-in-out infinite; }
 }
-@keyframes fm-roof-glow { 50% { fill: var(--accent-soft); } }
-@keyframes fm-breathe { 50% { opacity: 0.78; } }
-@keyframes fm-ripple { 0% { transform: scale(0.6); opacity: 0.6; } 100% { transform: scale(1.8); opacity: 0; } }
+@keyframes fm-breathe { 50% { opacity: 0.85; } }
+@keyframes fm-ripple { 0% { transform: scale(0.6); opacity: 0.6; } 100% { transform: scale(1.9); opacity: 0; } }
+@keyframes fm-bob { 50% { transform: translateY(-3px); } }
 @media (max-width: 900px) { .fm-views { width: 100%; } .fm-views button { flex: 1; } }
