@@ -4,23 +4,23 @@
   <meta charset="utf-8">
   <meta name="viewport" content="width=device-width, initial-scale=1">
   <title>Documents · {{ site_name }}</title>
-  <link rel="stylesheet" href="{{ url_for('static', path='style.css') }}?v=20261203u">
-  <link rel="stylesheet" href="{{ url_for('static', path='theme.css') }}?v=20261203u">
+  <link rel="stylesheet" href="{{ url_for('static', path='style.css') }}?v=20261203v">
+  <link rel="stylesheet" href="{{ url_for('static', path='theme.css') }}?v=20261203v">
 </head>
 <body class="admin-body">
   <header class="admin-top">
     <a class="admin-back mono-label" href="/">&larr; Back to dashboard</a>
-    <span class="mono-label"><span class="status-dot dot-live"></span> Laptop only</span>
+    <span class="mono-label"><span class="status-dot"></span>Laptop only</span>
   </header>
 
   <main class="admin-main">
-    <p class="mono-label section-tag">00 / DOCUMENTS ADMIN</p>
-    <h1 class="display-title">What {{ assistant_name }} knows.</h1>
+    <p class="eyebrow">Documents admin</p>
+    <h1 class="display-title">What {{ assistant_name }} <em class="hl">knows.</em></h1>
     <p class="lead">{{ assistant_name }} answers only from these documents and shows the document and page for every answer.
       Upload a PDF, TXT or MD file (max 10 MB). Everything stays on this laptop.</p>
 
-    <section class="dark-card admin-card">
-      <div class="card-strip"><span class="mono-label">01 / UPLOAD</span></div>
+    <section class="admin-card">
+      <div class="card-strip"><span class="strip-title"><span class="stop-dot">1</span>Add a document</span></div>
       <form id="upload-form" class="upload-row">
         <input id="upload-file" type="file" accept=".pdf,.txt,.md" required>
         <button type="submit" id="upload-button" class="pill-button">Add document &rarr;</button>
@@ -28,13 +28,13 @@
       <p class="upload-status mono-label" id="upload-status" role="status"></p>
     </section>
 
-    <section class="dark-card admin-card">
-      <div class="card-strip"><span class="mono-label">02 / LIBRARY</span><span class="mono-label" id="index-state"></span></div>
+    <section class="admin-card">
+      <div class="card-strip"><span class="strip-title"><span class="stop-dot">2</span>What {{ assistant_name }} knows</span><span class="mono-label" id="index-state"></span></div>
       <ul class="doc-list" id="doc-list"></ul>
     </section>
 
-    <section class="dark-card admin-card">
-      <div class="card-strip"><span class="mono-label">03 / QUESTIONS {{ assistant_name|upper }} COULD NOT ANSWER</span>
+    <section class="admin-card">
+      <div class="card-strip"><span class="strip-title"><span class="stop-dot">3</span>Questions {{ assistant_name }} could not answer</span>
         <button type="button" class="text-button" id="clear-unanswered">Clear</button></div>
       <p class="admin-hint">Add a document that answers these, and {{ assistant_name }} will know next time.</p>
       <ul class="doc-list" id="unanswered-list"></ul>

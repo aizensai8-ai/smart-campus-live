@@ -618,7 +618,7 @@ def answer(question, zones, settings):
     try:
         notice_first = _asks_about_today_notice(question)
         crowd_question = bool(detected_watch) or _mentions_zone(question, zones) or _asks_about_crowd(question)
-        found, hits = (False, []) if notice_first else rag.search(question, settings)
+        found, hits = rag.search(question, settings)   # always: a notice and a document can both matter
 
         if not found and not notice_first and not crowd_question:
             # Nothing in the documents matches: say so instead of letting the AI guess.
@@ -629,7 +629,7 @@ def answer(question, zones, settings):
 
         doc_facts = rag.facts_text(hits) if hits else "(no matching document passages)"
         local_hits = rag.best_hits(hits)
-        local_info = "" if notice_first else (rag.facts_text(local_hits) if local_hits else doc_facts)
+        local_info = rag.facts_text(local_hits) if local_hits else ("" if notice_first else doc_facts)
         use_crowd = crowd_question or not hits
         online_prompt = _build_prompt(question, zones, settings, doc_facts, detected_watch, False, is_local=False,
                                       crowd=use_crowd)

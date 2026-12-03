@@ -31,6 +31,7 @@ CHUNK_CHARS = 700                # about one paragraph or two
 EMBED_MODEL_DEFAULT = "nomic-embed-text"
 MEANING_MIN = 0.62               # below this, a passage is "not really about the question"
 WORD_MIN = 2.5                   # BM25 score needed when meaning search is not available
+MEANING_STRONG = 0.72            # a question word that is in NO document is allowed only with a match this strong
 NOT_FOUND = "I could not find this in the college documents. Please ask the {desk}."
 
 _STOP = set("""a an the is are was were be been am do does did of to in on at for from by with and or
@@ -328,6 +329,11 @@ def search(question, settings, k=4):
         found = best_meaning >= MEANING_MIN or (best_meaning >= MEANING_MIN - 0.07 and best_word >= WORD_MIN)
     else:
         found = best_word >= WORD_MIN
+    # A key word of the question ("swimming", "helipad") that appears in no document at all usually means
+    # the documents don't cover it - unless the meaning match is very strong (a typo or a synonym).
+    missing = [w for w in set(q_words) if not df.get(w)]
+    if found and missing and (meaning is None or max(meaning) < MEANING_STRONG):
+        found = False
     if not found:
         return False, []
 

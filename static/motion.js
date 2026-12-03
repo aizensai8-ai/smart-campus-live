@@ -52,10 +52,9 @@
       titles.forEach((title) => {
         window.SplitText.create(title, {
           type: "words",
-          mask: "words",
           onSplit(self) {
             return gsap.from(self.words, {
-              yPercent: 110, duration: isPhone ? 0.6 : 0.9, ease: "expo.out", stagger: 0.06,
+              autoAlpha: 0, y: 18, duration: isPhone ? 0.5 : 0.8, ease: "power2.out", stagger: 0.07,
               scrollTrigger: { trigger: title, start: "top 90%", once: true },
             });
           },
@@ -74,10 +73,15 @@
   window.ScrollTrigger.batch(parts, {
     start: "top 92%",
     once: true,
-    onEnter: (batch) => gsap.to(batch, {
-      autoAlpha: 1, y: 0, duration: isPhone ? 0.45 : 0.7, ease: "power3.out",
-      stagger: 0.08, overwrite: true, clearProps: "transform,opacity,visibility",
-    }),
+    onEnter: (batch) => {
+      gsap.to(batch, {
+        autoAlpha: 1, y: 0, duration: isPhone ? 0.45 : 0.7, ease: "power3.out",
+        stagger: 0.08, overwrite: true, clearProps: "transform,opacity,visibility",
+      });
+      // Numbered stops "pop" onto the route as you reach them
+      const stops = batch.map((el) => el.querySelector(".stop-dot")).filter(Boolean);
+      if (stops.length) gsap.from(stops, { scale: 0.3, duration: 0.55, ease: "back.out(2.4)", stagger: 0.08 });
+    },
   });
   // Safety net: anything already on screen but still hidden after 4 s (odd browser) is shown.
   setTimeout(() => {

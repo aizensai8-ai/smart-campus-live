@@ -8,3 +8,6 @@ models/
 notices_*.json
 rag_cache_*.json
 unanswered_*.json
+
+# Real college PDFs: the college's own files (re-downloadable, one is 42 MB), kept out of Git
+documents/campus/*.pdf

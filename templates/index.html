@@ -8,8 +8,8 @@
   'Tell me when OPD is quiet'
 ] if is_hosp else [
   'How much attendance do I need to write exams?',
-  'How do I apply for a scholarship?',
-  'Which companies come for placements?',
+  'Is there a college bus from KGF?',
+  'Is there a hostel for girls?',
   'Is the Library busy right now?',
   'Tell me when Library is quiet'
 ] %}
@@ -17,8 +17,8 @@
   <meta charset="utf-8">
   <meta name="viewport" content="width=device-width, initial-scale=1">
   <title>{{ site_name }}</title>
-  <link rel="stylesheet" href="{{ url_for('static', path='style.css') }}?v=20261203u">
-  <link rel="stylesheet" href="{{ url_for('static', path='theme.css') }}?v=20261203u">
+  <link rel="stylesheet" href="{{ url_for('static', path='style.css') }}?v=20261203v">
+  <link rel="stylesheet" href="{{ url_for('static', path='theme.css') }}?v=20261203v">
   <link rel="stylesheet" href="{{ url_for('static', path='vendor/lenis.css') }}?v=1.3.27">
 </head>
 <body class="{{ 'is-private' if privacy_mode else '' }}{{ ' is-ghost' if ghost_view else '' }}">
@@ -78,13 +78,13 @@
 
     <!-- Hero: one big headline -->
     <section class="hero" aria-label="About this dashboard">
-      <p class="section-tag">00 / {{ "HOSPITAL" if is_hosp else "CAMPUS" }} LIVE</p>
-      <h1 class="display-title">{{ tagline }}.</h1>
+      {% set tw = (tagline or '').split() %}
+      <h1 class="display-title">{{ tw[:-1]|join(' ') }} <em class="hl">{{ tw[-1] if tw else '' }}.</em></h1>
       <p class="lead">Live crowd numbers from cameras that count people on this laptop, and {{ assistant_name }}, who answers only from {{ "hospital" if is_hosp else "college" }} documents and shows the document and page for every answer.</p>
     </section>
 
     <!-- Top 4-column Bento KPI strip -->
-    <p class="section-tag">01 / LIVE NUMBERS</p>
+    <p class="section-tag"><span class="stop-dot">1</span>Live numbers</p>
     <section class="summary">
       <div class="stat">
         <div class="stat-top">
@@ -143,7 +143,7 @@
     <div class="wait-bar hidden" id="smart-wait-list"></div>
 
     <!-- Command Row: Ask Bella AI Console + Live Staff Dispatch side-by-side -->
-    <p class="section-tag">02 / ASK {{ assistant_name|upper }}</p>
+    <p class="section-tag"><span class="stop-dot">2</span>Ask {{ assistant_name }}</p>
     <div class="command-row">
       <section class="ask panel-card" id="ask">
         <div class="panel-head">
@@ -243,7 +243,7 @@
     </section>
 
     <!-- Equal 2-column Spatial Zone Grid -->
-    <p class="section-tag">03 / LIVE PLACES</p>
+    <p class="section-tag"><span class="stop-dot">3</span>Live places</p>
     <section class="grid">
       {% for z in zones %}
       <article class="card" data-zone="{{ z.id }}" data-level="offline" data-spot="{{ 'true' if z.spot_mode else 'false' }}">
@@ -335,7 +335,7 @@
   </div>
   {% endif %}
 
-  <a href="#ask" class="float-pill" id="ask-pill">Ask {{ assistant_name }} &rarr;</a>
+  <a href="#ask" class="float-pill" id="ask-pill"><span class="pill-orb" aria-hidden="true"></span>Ask {{ assistant_name }} &rarr;</a>
 
   <script src="{{ url_for('static', path='smart_wait.js') }}?v=20261129m"></script>
   <script>
@@ -1388,6 +1388,6 @@
   <script src="{{ url_for('static', path='vendor/ScrollTrigger.min.js') }}?v=3.15.1" defer></script>
   <script src="{{ url_for('static', path='vendor/SplitText.min.js') }}?v=3.15.1" defer></script>
   <script src="{{ url_for('static', path='vendor/lenis.min.js') }}?v=1.3.27" defer></script>
-  <script src="{{ url_for('static', path='motion.js') }}?v=20261203u" defer></script>
+  <script src="{{ url_for('static', path='motion.js') }}?v=20261203w" defer></script>
 </body>
 </html>

@@ -107,6 +107,8 @@ def main():
         out = ask.answer("Who won the football world cup in 1998?", {}, settings)
         assert out["answer"].startswith("I could not find this") and out["citations"] == [], out
         assert laptop.get("/api/unanswered").json()["questions"][0]["question"].startswith("Who won the football")
+        # A key word that is in no document at all ("helipad") also means "not found"
+        assert rag.search("Is there a helipad near the hostel?", settings)[0] is False
         ask._run_ai_prompt = real_ai
 
         # 7. Remove the document

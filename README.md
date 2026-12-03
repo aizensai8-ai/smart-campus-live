@@ -125,9 +125,11 @@ To make your own theme, copy a settings file and an info file and change the pla
 ### College documents
 
 Put PDF, TXT or MD files in `documents/campus` (hospital mode: `documents/hospital`), or upload them at
-http://localhost:8000/admin on the laptop. The three files in `documents/campus` are clearly marked **SAMPLE**;
-replace them with your college's real rules. In a text file, write `--- page 2 ---` to start a new page so
-citations show the right page number.
+http://localhost:8000/admin on the laptop. `documents/campus` holds four CBIT web pages (hostel, transport,
+placement, academic calendar) saved as text. The college's PDFs (NAAC Self Study Report, IIQA, Mandatory
+Disclosures, VTU 2022 regulations) are not in Git because one is 42 MB; download them from the college and VTU
+websites into the same folder. PDFs made only of scanned photos have no text, so those pages are skipped.
+In a text file, write `--- page 2 ---` to start a new page so citations show the right page number.
 
 ## Tests
 
@@ -156,6 +158,6 @@ All three run in a few seconds with no cameras and no internet. `test_rag.py` us
 MIT — see [LICENSE](LICENSE).
 
 Third-party files shipped in `static/`:
-- Fonts Archivo, Space Grotesk and JetBrains Mono (from Fontsource) — SIL Open Font License 1.1, see `static/fonts/OFL.txt`.
+- Fonts Space Grotesk and JetBrains Mono (from Fontsource) — SIL Open Font License 1.1, see `static/fonts/OFL.txt`.
 - GSAP 3.15.1 with ScrollTrigger and SplitText — GSAP Standard "no charge" licence, see `static/vendor/LICENSE-gsap.txt`.
 - Lenis 1.3.27 — MIT, see `static/vendor/LICENSE-lenis.txt`.
