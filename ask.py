@@ -20,6 +20,7 @@ import urllib.request
 from pathlib import Path
 
 import history
+import floor_map
 import notices
 import planner
 import rag
@@ -666,6 +667,18 @@ def _live_status_answer(question, zones, detected_watch):
             "citations": [{"label": "Live camera count, " + time.strftime("%I:%M %p").lstrip("0"), "live": True}]}
 
 
+def _room_answer(question, settings):
+    """ "Where is Lab 208?" is answered straight from the room list (campus_map.json), in a fixed sentence, with a
+    "Show on map" chip. No AI: it cannot invent a floor, and it works the same by voice and in both modes."""
+    data = floor_map.load(settings)
+    found = floor_map.find(question, data)
+    if not found:
+        return None
+    name, floor = found["room"]["name"], data["floors"][found["floor"]]
+    return {"answer": floor_map.answer_text(found, data), "source": "map",
+            "citations": [{"label": f"Show on map · {name}, {floor['name']}", "map": True, "room": name}]}
+
+
 def _desk(settings):
     return "reception" if "hospital" in settings.get("site_name", "").lower() else "front office"
 
@@ -753,6 +766,9 @@ def answer(question, zones, settings):
     live_answer = _live_status_answer(question, zones, detected_watch)
     if live_answer:
         return live_answer
+    room_answer = _room_answer(question, settings)
+    if room_answer:
+        return room_answer
 
     cache_key = _status_cache_key(question, zones, settings)
     leader_event = None

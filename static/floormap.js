@@ -53,7 +53,7 @@
         else if (side === "front") box = { x: start + pos, y: Y1 - T, w: size, h: T };
         else if (side === "left") box = { x: X0, y: start + pos, w: T, h: size };
         else box = { x: X1 - T, y: start + pos, w: T, h: size };
-        rooms.push(Object.assign({ name: r.name, type: r.type, also: r.also || [], side }, box));
+        rooms.push(Object.assign({ name: r.name, type: r.type, also: r.also || [], via: r.via, side }, box));
         pos += size;
       });
     };
@@ -185,7 +185,8 @@
       let start, startCorr;
       if (floorIndex === 0) { const e = entrance(floor); start = e.at; startCorr = e.corr; }
       else {
-        const s = bestStairs(MAP.floors[0], floor, door(goals[0]));
+        // Same stairs Bella names (worked out in floor_map.py); our own guess only if the file has none
+        const s = (MAP.stairs || []).find((x) => x.id === goals[0].via) || bestStairs(MAP.floors[0], floor, door(goals[0]));
         if (s) { const spot = stairSpot(s); start = spot.at; startCorr = spot.corr; target.stairs = s; }
       }
       if (start) {

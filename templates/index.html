@@ -39,7 +39,7 @@
   <link rel="stylesheet" href="{{ url_for('static', path='style.css') }}?v=20261203z">
   <link rel="stylesheet" href="{{ url_for('static', path='theme.css') }}?v=20261203f3">
   <link rel="stylesheet" href="{{ url_for('static', path='showcase.css') }}?v=20261203z">
-  <link rel="stylesheet" href="{{ url_for('static', path='floormap.css') }}?v=20261204f">
+  <link rel="stylesheet" href="{{ url_for('static', path='floormap.css') }}?v=20261204g">
   <link rel="stylesheet" href="{{ url_for('static', path='vendor/lenis.css') }}?v=1.3.27">
 </head>
 <body class="{{ 'is-private' if privacy_mode else '' }}{{ ' is-ghost' if ghost_view else '' }}{{ ' live-parked' if not live else '' }}">
@@ -461,6 +461,7 @@
       <div id="voice-reply" class="voice-reply hidden"></div>
       <p id="voice-fallback-note" class="ask-fallback-note hidden"></p>
       <div class="voice-actions">
+        <button type="button" id="voice-map" class="voice-again voice-map hidden">Show on map</button>
         <button type="button" id="voice-again" class="voice-again hidden">Ask again</button>
         <button type="button" id="voice-done" class="voice-done">Close</button>
       </div>
@@ -721,6 +722,15 @@
       label.textContent = "Sources";
       askCitations.appendChild(label);
       for (const c of list) {
+        if (c.map && c.room) {                   // "Where is Lab 208?": the source is the floor map itself
+          const chip = document.createElement("button");
+          chip.type = "button";
+          chip.className = "citation citation-map";
+          chip.textContent = (c.label || "Show on map") + " →";
+          chip.addEventListener("click", () => showOnMap(c.room));
+          askCitations.appendChild(chip);
+          continue;
+        }
         const isLink = typeof c.url === "string" && (c.url.startsWith("/cite?") || c.url.startsWith("/documents/"));
         const chip = document.createElement(isLink ? "a" : "span");
         chip.className = "citation" + (c.live ? " citation-live" : "") + (c.notice ? " citation-notice" : "");
@@ -759,6 +769,19 @@
       });
     });
 
+    // Opens the "Find a room" map at a room and scrolls to it (used by Bella's "Show on map" chip)
+    function showOnMap(room) {
+      const section = document.getElementById("find-room");
+      if (!section || !window.FloorMap || !window.FloorMap.show(room)) return false;
+      const bar = document.querySelector(".topbar");
+      const offset = (bar ? bar.offsetHeight : 70) + 12;
+      // Desktop: the page's own smooth scroll. Phones (no smooth-scroll library): put the map just under the top bar.
+      const phone = window.matchMedia("(max-width: 899px), (pointer: coarse)").matches;
+      if (window.smartCampus && !phone) window.smartCampus.goTo(section, { offset: -offset });
+      else window.scrollTo({ top: section.getBoundingClientRect().top + window.scrollY - offset, behavior: "smooth" });
+      return true;
+    }
+
     function showAnswer(text, source, note, citations) {
       askBox.classList.remove("hidden");
       resetVote(source, text);
@@ -766,7 +789,7 @@
       askText.textContent = text;
       showFallbackNote(note);
       showCitations(citations);
-      speakButton.classList.toggle("hidden", !(source === "gemini" || source === "local" || source === "offline" || source === "documents" || source === "live"));
+      speakButton.classList.toggle("hidden", !(source === "gemini" || source === "local" || source === "offline" || source === "documents" || source === "live" || source === "map"));
     }
 
     // Read aloud: first try Gemini's Leda voice; in Privacy mode (or if offline), use an offline female browser voice.
@@ -1362,6 +1385,7 @@
     const voiceAgain = document.getElementById("voice-again");
     const voiceClose = document.getElementById("voice-close");
     const voiceDone = document.getElementById("voice-done");
+    const voiceMap = document.getElementById("voice-map");
 
     let recorder = null, activeStream = null, chunks = [], stopTimer = null, voiceController = null;
     let voiceRunId = 0;
@@ -1422,6 +1446,7 @@
       voiceReply.textContent = "";
       voiceFallbackNote.classList.add("hidden");
       voiceAgain.classList.add("hidden");
+      voiceMap.classList.add("hidden");
 
       if (!navigator.mediaDevices || !navigator.mediaDevices.getUserMedia) {
         const isHttpPhone = !window.isSecureContext;
@@ -1491,6 +1516,9 @@
           showAnswer(data.answer, data.source, data.note, data.citations);
           if (data.plan) showVisitPlan(data.plan);
           showVoiceNote(data.note);
+          const mapCite = (data.citations || []).find((c) => c.map && c.room);
+          voiceMap.dataset.room = mapCite ? mapCite.room : "";
+          voiceMap.classList.toggle("hidden", !mapCite || !document.getElementById("find-room"));
           if (data.watch_zone && window.SmartWait) {
             window.SmartWait.add(data.watch_zone, data.watch_zone_name);
           }
@@ -1559,6 +1587,11 @@
     voiceAgain.addEventListener("click", startVoiceOrb);
     voiceClose.addEventListener("click", closeVoiceOrb);
     voiceDone.addEventListener("click", closeVoiceOrb);
+    // Show on map: the voice window steps aside (Bella keeps talking) and the map opens at the room
+    voiceMap.addEventListener("click", () => {
+      voiceOverlay.classList.add("hidden");
+      showOnMap(voiceMap.dataset.room);
+    });
     voiceOverlay.addEventListener("click", (e) => {
       if (e.target === voiceOverlay) closeVoiceOrb();
     });
@@ -1598,7 +1631,7 @@
     }
   </script>
   <script src="{{ url_for('static', path='map.js') }}?v=20261203z" defer></script>
-  <script src="{{ url_for('static', path='floormap.js') }}?v=20261204f" defer></script>
+  <script src="{{ url_for('static', path='floormap.js') }}?v=20261204g" defer></script>
   <script src="{{ url_for('static', path='vendor/gsap.min.js') }}?v=3.15.1" defer></script>
   <script src="{{ url_for('static', path='vendor/ScrollTrigger.min.js') }}?v=3.15.1" defer></script>
   <script src="{{ url_for('static', path='vendor/SplitText.min.js') }}?v=3.15.1" defer></script>

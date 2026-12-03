@@ -59,7 +59,33 @@ def main():
     assert floor_map.load({"floor_map": "no_such_file.json"}) is None     # missing file
     assert floor_map.load({"floor_map": "../settings.json"}) is None      # only files next to app.py, and it is not a map
 
-    # 3. The page shows the map (and its data) only when the theme has one
+    # 3. Bella's room finder: right room, right floor, same stairs as the map draws; other questions left alone
+    data = floor_map.load({"floor_map": "campus_map.json"})
+    expect = {
+        "where is lab 208": ("Lab 208", "2", "front"), "where's the CSE HOD": ("CSE HOD", "2", "front"),
+        "which floor is class 309": ("Class 309", "3", "left"), "how do I get to the auditorium": ("Auditorium", "3", "right"),
+        "where is lab 2 0 8": ("Lab 208", "2", "front"), "where is room no 305": ("Class 305", "3", "right"),
+        "where is the principal's office": ("Principal", "G", None), "where is the girls washroom": ("Girls restroom", "1", "front"),
+        "where is the washroom": ("Boys washroom", "G", None), "where is the aiml staff room": ("AIML staff", "2", "front"),
+    }
+    for question, (room, floor_id, stairs) in expect.items():
+        found = floor_map.find(question, data)
+        assert found, question
+        assert found["room"]["name"] == room and data["floors"][found["floor"]]["id"] == floor_id, (question, found)
+        assert found["room"].get("via") == stairs or floor_id == "G", (question, found["room"].get("via"))
+        text = floor_map.answer_text(found, data)
+        assert data["floors"][found["floor"]]["name"].lower() in text, text
+    for question in ("where is the library", "where is the canteen", "where is the placement office", "where is the exam hall",
+                     "where is the HOD of ECE", "who is the principal", "what is the attendance rule", "is the library busy"):
+        assert floor_map.find(question, data) is None, question
+    assert "There are also washrooms" in floor_map.answer_text(floor_map.find("where is the toilet", data), data)
+
+    import ask
+    out = ask._room_answer("Where is Lab 208?", {"floor_map": "campus_map.json"})
+    assert out["source"] == "map" and out["citations"][0]["map"] and out["citations"][0]["room"] == "Lab 208", out
+    assert ask._room_answer("Where is Lab 208?", {}) is None                 # theme without a map: normal answer path
+
+    # 4. The page shows the map (and its data) only when the theme has one
     saved = app.SETTINGS
     try:
         laptop = TestClient(app.app, base_url="http://localhost:8000", client=("127.0.0.1", 1))

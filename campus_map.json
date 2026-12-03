@@ -14,18 +14,18 @@
         {"name": "Cafe", "type": "special", "size": 0.75, "also": ["cafeteria", "coffee", "snacks"]},
         {"name": "Lab 4", "type": "lab"},
         {"name": "Lab 5", "type": "lab"},
-        {"name": "Boys washroom", "type": "washroom", "size": 0.75, "also": ["toilet", "restroom", "bathroom", "gents"]}
+        {"name": "Boys washroom", "type": "washroom", "size": 0.75, "also": ["washroom", "toilet", "restroom", "bathroom", "gents"]}
       ],
       "left": [
-        {"name": "Drinking water", "type": "special", "also": ["water", "water point"]},
+        {"name": "Drinking water", "type": "special", "also": ["water", "water point", "drinking water point"], "say": "Drinking water"},
         {"name": "Teacher auditorium", "type": "special", "size": 2.8}
       ],
       "right": [
         {"name": "Lab 3", "type": "lab"}
       ],
       "front": [
-        {"name": "Principal", "type": "staff", "size": 1.25, "also": ["principal office", "principal room", "principal's office"]},
-        {"name": "Office", "type": "staff", "also": ["front office", "admin office", "administration", "accounts", "fees"]},
+        {"name": "Principal", "type": "staff", "size": 1.25, "also": ["principal office", "principal room", "principal's office", "principal's room", "principal's cabin"], "say": "The Principal's office"},
+        {"name": "Office", "type": "staff", "also": ["front office", "admin office", "administration", "accounts", "fees"], "say": "The office"},
         {"name": "Lobby", "type": "special", "size": 1.35, "also": ["main entrance", "reception", "entrance"]},
         {"name": "Lab 1", "type": "lab", "size": 1.25},
         {"name": "Lab 2", "type": "lab"}
@@ -34,13 +34,13 @@
     {
       "id": "1", "name": "1st floor",
       "back": [
-        {"name": "Maths staff", "type": "staff", "size": 1.33, "also": ["mathematics staff", "maths department", "maths faculty"]},
+        {"name": "Maths staff", "type": "staff", "size": 1.33, "also": ["mathematics staff", "maths department", "maths faculty", "maths staff room"], "say": "The Maths staff room"},
         {"name": "Lab 101", "type": "lab"},
         {"name": "Lab 102", "type": "lab"},
         {"name": "Girls restroom", "type": "washroom", "size": 1.33, "also": ["toilet", "washroom", "bathroom", "ladies"]}
       ],
       "left": [
-        {"name": "Drinking water", "type": "special", "also": ["water", "water point"]},
+        {"name": "Drinking water", "type": "special", "also": ["water", "water point", "drinking water point"], "say": "Drinking water"},
         {"name": "Seminar hall", "type": "special", "size": 3.7}
       ],
       "right": [
@@ -58,7 +58,7 @@
     {
       "id": "2", "name": "2nd floor",
       "back": [
-        {"name": "AIML staff", "type": "staff", "size": 2, "also": ["aiml department", "aiml faculty", "ai ml staff"]},
+        {"name": "AIML staff", "type": "staff", "size": 2, "also": ["aiml department", "aiml faculty", "ai ml staff", "aiml staff room"], "say": "The AIML staff room"},
         {"name": "Class 201", "type": "class", "size": 2},
         {"name": "Lab 202", "type": "lab", "size": 2},
         {"name": "Class 203", "type": "class", "size": 2},
@@ -73,7 +73,7 @@
       "right": [
         {"name": "Lab 204", "type": "lab"},
         {"name": "Lab 205", "type": "lab"},
-        {"name": "CSE HOD", "type": "staff", "size": 1.17, "also": ["hod cse", "cse hod room", "computer science hod", "head of cse", "cse department", "hod"]}
+        {"name": "CSE HOD", "type": "staff", "size": 1.17, "also": ["hod cse", "cse hod room", "computer science hod", "head of cse", "cse department", "cse hod cabin", "cse hod office"], "say": "The CSE HOD's room"}
       ],
       "front": [
         {"name": "Staff room", "type": "staff"},
@@ -99,7 +99,7 @@
         {"name": "Class 309", "type": "class"}
       ],
       "right": [
-        {"name": "Auditorium", "type": "special", "also": ["main auditorium", "hall"]}
+        {"name": "Auditorium", "type": "special", "also": ["main auditorium"]}
       ],
       "front": [
         {"name": "Staff room", "type": "staff", "size": 0.85},
