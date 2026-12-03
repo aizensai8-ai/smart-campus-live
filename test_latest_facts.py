@@ -169,6 +169,26 @@ def main():
         assert out["citations"][0]["label"].startswith("Answered by the office · updated "), out
         page = laptop.get("/admin").text
         assert "/api/unanswered/answer" in page and "Save answer" in page
+
+        # 7. Today's notice and a latest fact about the same bus: both read out, today's first (no AI). Given both,
+        #    the small AI answered "Bus 3 goes to Mulbagal at 4:30 PM today" when the notice said 5 PM today.
+        bus3 = latest_facts.add_fact("Bus 3 route", "Bus 3 goes to Mulbagal at 4:30 PM.")
+        notices.add_notice("Bus 3 leaves at 5 PM today only.")
+        hits = [fact_hit(bus3, 0.8)]
+        for question in ("When does bus 3 leave?", "Which bus goes to Mulbagal?", "What time does the Mulbagal bus leave?"):
+            out = ask._today_notice_answer(question, hits)
+            assert out and out["answer"] == ("Today's notice: Bus 3 leaves at 5 PM today only. "
+                                             "Normally: Bus 3 goes to Mulbagal at 4:30 PM."), (question, out)
+            assert out["citations"][0]["notice"] and out["citations"][1]["latest"], out
+        # "normally" never gets a today-only notice; another bus is not this bus
+        assert ask._today_notice_answer("When does bus 3 normally leave?", hits) is None
+        assert ask._notices_for("When does bus 3 usually leave?") == []
+        assert ask._today_notice_answer("When does bus 5 leave?", hits) is None
+        assert ask._notices_for("When does bus 5 leave?") == [] and len(ask._notices_for("When does bus 3 leave?")) == 1
+        assert ask._subjects("Bus 3 goes to Mulbagal at 4:30 PM, Room no. 101") == {"bus 3", "room 101"}
+        notices.add_notice("Bus 5 is cancelled today.")
+        assert "Bus 5" not in ask._today_notice_answer("When does bus 3 leave?", hits)["answer"]
+        assert ask._notices_for("When does bus 5 leave?")[0]["text"] == "Bus 5 is cancelled today."
     finally:
         latest_facts.use_file(saved[0])
         notices.use_file(saved[1])

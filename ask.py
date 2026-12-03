@@ -337,7 +337,8 @@ def _build_prompt(question, zones, settings, campus_info, detected_watch=None, n
                       f'If asked to be alerted when quiet, start reply with [ALERT:zone_id] from ({zone_ids}).')
 
     related_notices = notice_first or _notice_overlaps(question)
-    notices_block = f"Today's live staff notices:\n{notices.prompt_text() if related_notices else 'None related'}"
+    notice_lines = "\n".join(f"- {n['text']}" for n in _notices_for(question)) or "(none posted today)"
+    notices_block = f"Today's live staff notices:\n{notice_lines if related_notices else 'None related'}"
     include_crowd = crowd and ((not notice_first) or _mentions_zone(question, zones))
     crowd_text = live_crowd_text(zones) if include_crowd else "None"
 
@@ -420,13 +421,27 @@ def _notice_tokens(text):
     return expanded
 
 
-def _with_notice_citation(answer_text, cites):
+def _notices_for(question):
+    """Today's staff notices that may answer this question. A "normally / usually" question never gets a today-only
+    notice (given "Bus 3 leaves at 5 PM today only", the AI answered "Bus 3 normally leaves at 5 PM today only").
+    A notice about another numbered thing is left out too: shown "Bus 3 leaves at 5 PM today only" for "When does
+    bus 5 leave?", the AI made up "Bus 5 leaves at 12:00 PM today only"."""
+    items = [n for n in notices.list_notices() if n.get("text", "").strip()]
+    if any(word in (question or "").lower() for word in NORMAL_WORDS):
+        items = [n for n in items if not _is_temporary_notice(n["text"])]
+    asked = _subjects(question)
+    if asked:
+        items = [n for n in items if not _subjects(n["text"]) or asked & _subjects(n["text"])]
+    return items
+
+
+def _with_notice_citation(answer_text, cites, question=""):
     """If the answer came from a staff notice, cite that notice (with its posting time) instead of
     a document that only shares a word or two with the answer."""
     answer_words = set(rag._words(answer_text))
     answer_numbers = rag._number_set(answer_text)
     best, best_words, best_score = None, 0, 0
-    for item in notices.list_notices():
+    for item in _notices_for(question):
         text = item.get("text", "")
         shared = len(answer_words & set(rag._words(text)))
         score = shared + 2 * len(answer_numbers & rag._number_set(text))   # a shared time like 4:30 counts double
@@ -442,7 +457,7 @@ def _with_notice_citation(answer_text, cites):
 
 def _notice_overlaps(question):
     """True when the question shares a real word with any staff notice (so unrelated notices stay out)."""
-    items = notices.list_notices()
+    items = _notices_for(question)
     if not items:
         return False
     q_tokens = _notice_tokens(question)
@@ -452,7 +467,7 @@ def _notice_overlaps(question):
 
 def _asks_about_today_notice(question):
     low = (question or "").lower()
-    items = notices.list_notices()
+    items = _notices_for(question)
     if not items:
         return False
     asking_normal = any(word in low for word in NORMAL_WORDS)
@@ -840,6 +855,53 @@ def _latest_fact_answer(question, hits, settings):
     return None
 
 
+# "Bus 3", "Room 101", "Lab no. 4": a name plus a number names ONE thing (a time like "at 4:30 PM" is not one)
+SUBJECT_RE = re.compile(r"\b([a-z]{2,})\s*(?:no\.?\s*|number\s*|#\s*)?(\d{1,4}[a-z]?)\b(?![:.]\d)(?!\s*[ap]\.?m\b)", re.I)
+SAME_THING_SKIP = NOTICE_IGNORE_WORDS | {"today", "tomorrow", "tonight", "only", "morning", "afternoon", "evening",
+                                         "am", "pm", "leave", "leaves", "go", "goes", "start", "starts", "will",
+                                         "due", "every", "students", "student", "staff"}
+
+
+def _subjects(text):
+    return {f"{w.lower()} {n.lower()}" for w, n in SUBJECT_RE.findall(text or "") if w.lower() not in rag._STOP}
+
+
+def _about_same_thing(notice_text, fact_text):
+    """ "Bus 3 leaves at 5 PM today only" and "Bus 3 goes to Mulbagal at 4:30 PM" are about the same bus;
+    "Bus 5 is cancelled today" is not. Without numbered names, one shared real word ("library") is enough."""
+    a, b = _subjects(notice_text), _subjects(fact_text)
+    if a and b:
+        return bool(a & b)
+    shared = _notice_tokens(notice_text) & _notice_tokens(fact_text)
+    return any(len(w) >= 3 and not w.isdigit() and w not in SAME_THING_SKIP for w in shared)
+
+
+def _today_notice_answer(question, hits):
+    """A today-only staff notice about the same thing as a staff "latest fact" (notice "Bus 3 leaves at 5 PM today
+    only", fact "Bus 3 goes to Mulbagal at 4:30 PM"): both are read out word for word, today's first. Given both,
+    the small AI answered "Bus 3 goes to Mulbagal at 4:30 PM today", which is wrong today.
+    A "normally / usually" question is not this: today-only notices are kept away from it."""
+    if any(word in (question or "").lower() for word in NORMAL_WORDS):
+        return None
+    q_words, q_tokens, q_subjects = _fact_question_words(question), _notice_tokens(question), _subjects(question)
+    today = [n for n in notices.list_notices() if n.get("text", "").strip() and _is_temporary_notice(n["text"])
+             and any(len(w) >= 3 and w not in SAME_THING_SKIP and w in _notice_tokens(n["text"]) for w in q_tokens)]
+    if not today:
+        return None
+    for fact in (h for h in hits if h.get("latest") and q_words & set(rag._words(h["text"]))):
+        same = [n for n in today if _about_same_thing(n["text"], fact["fact_text"])]
+        if q_subjects and not q_subjects & (_subjects(fact["fact_text"]) | {s for n in same for s in _subjects(n["text"])}):
+            continue     # "When does bus 5 leave?" is not about the Bus 3 fact and notice
+        if same:
+            text = ("Today's notice: " + " ".join(_ended(n["text"].strip()) for n in same)
+                    + " Normally: " + _ended(fact["fact_text"].strip()))
+            cites = [{"label": "Staff notice, posted " + n.get("time", "today"), "notice": True,
+                      "snippet": n["text"][:280]} for n in same[:3]]
+            cites += _fact_reply(fact)["citations"]
+            return {"answer": text, "source": "latest", "citations": cites}
+    return None
+
+
 ANNOUNCE_RE = re.compile(r"\b(announcements?|updates?|news|notices?|what'?s new|anything new)\b", re.I)
 ANNOUNCE_FILLER = {"new", "latest", "recent", "recently", "announcement", "update", "updated", "notice", "today",
                    "week", "student", "staff", "important", "anything", "something", "everyone", "share",
@@ -1003,8 +1065,8 @@ def answer(question, zones, settings):
             meaning = understand_question(question, settings)
             if meaning:
                 found, hits = rag.search(question, settings, meaning=meaning)
-        latest = (found and not notice_first and not crowd_question and not asked_in_kannada
-                  and _latest_fact_answer(question, hits, settings))
+        latest = found and not crowd_question and not asked_in_kannada and (
+            _today_notice_answer(question, hits) or (not notice_first and _latest_fact_answer(question, hits, settings)))
         if latest:
             with _cache_lock:
                 _answer_cache[cache_key] = (time.monotonic() + ANSWER_CACHE_TTL_SECONDS, dict(latest))
@@ -1071,7 +1133,7 @@ def answer(question, zones, settings):
                 note = "Quoted word for word from the document, so no detail is made up."
             cites = rag.citations(hits, text) if hits else []
             if notice_in_prompt:
-                cites = _with_notice_citation(text, cites)
+                cites = _with_notice_citation(text, cites, question)
             if crowd_question and _mentions_zone(text, zones):
                 cites.append({"label": "Live camera count, " + time.strftime("%I:%M %p").lstrip("0"), "live": True})
         out = {"answer": text, "source": source, "citations": cites}
