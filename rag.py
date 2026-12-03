@@ -153,8 +153,25 @@ def _chunks_from_page(doc, file_name, page, text, page_numbers=True):
     return out
 
 
+# Signs that a page is one student's own form (name, birth date, USN, parents, Aadhaar, home email).
+# Two or more different signs on one page = a personal form: Bella never reads it, so she can never quote it.
+_PERSONAL_SIGNS = {
+    "birth date": re.compile(r"date\s*of\s*birth|\bD\.?O\.?B\b", re.I),
+    "name boxes": re.compile(r"first\s*name\s*(middle\s*name\s*)?last\s*name", re.I),
+    "USN": re.compile(r"\b[1-4][A-Z]{2}\d{2}[A-Z]{2,3}\d{3}\b"),
+    "parent": re.compile(r"(father|mother|guardian)'?s?\s*name", re.I),
+    "Aadhaar": re.compile(r"\baadha?a?r\b", re.I),
+    "home email": re.compile(r"[\w.]+@(gmail|yahoo|hotmail|outlook|rediffmail)\.com", re.I),
+}
+
+
+def is_personal_page(text):
+    return sum(1 for sign in _PERSONAL_SIGNS.values() if sign.search(text or "")) >= 2
+
+
 def _load_all(settings):
     chunks, docs = [], []
+    hidden = 0
     info = BASE_DIR / settings.get("info_file", "campus_info.txt")
     if info.exists():                     # Bella's original fact sheet is a document too (cited by section)
         part = _chunks_from_page("Campus Information" if "campus" in info.stem else display_name(info.name),
@@ -180,6 +197,9 @@ def _load_all(settings):
             continue
         part = []
         for number, text in pages:
+            if is_personal_page(text):
+                hidden += 1
+                continue
             part += _chunks_from_page(display_name(path.name), path.name, number, text)
         chunks += part
         docs.append({"name": path.name, "title": display_name(path.name), "pages": len(pages),
@@ -189,6 +209,8 @@ def _load_all(settings):
             cache_path.write_text(json.dumps(used), encoding="utf-8")
         except OSError:
             pass
+    if hidden:
+        print(f"[Documents] Hidden {hidden} page(s) with a student's personal details")
     return chunks, docs
 
 

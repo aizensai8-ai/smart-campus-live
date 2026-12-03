@@ -157,6 +157,12 @@ def main():
             else:
                 os.environ["GEMINI_API_KEY"] = saved_key
 
+        # 6b. A student's personal form is never read; college pages with the office email or a hiring rule are
+        form = "First Name Last Name Ravi K Date Of Birth 01-01-2005 USN 1CK21CS001 Gender Male"
+        assert rag.is_personal_page(form)
+        assert not rag.is_personal_page("Address Kolar 563101 Mobile 9738481799 cbitkolar@gmail.com")
+        assert not rag.is_personal_page("Staff are appointed after verifying proof of date of birth.")
+
         # 7. Remove the document
         assert laptop.delete("/api/documents/Hostel Guide.pdf").status_code == 200
         assert phone.get("/documents/Hostel Guide.pdf").status_code == 404
