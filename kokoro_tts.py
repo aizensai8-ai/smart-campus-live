@@ -29,6 +29,12 @@ DEFAULT_VOICE = "af_heart"
 
 _kokoro = None
 _lock = threading.Lock()
+_speaking = threading.Semaphore(1)     # one sentence at a time: many phones on Rabbit voice must not swamp the CPU
+BUSY_WAIT_SECONDS = 8
+
+
+class KokoroBusy(RuntimeError):
+    """Another sentence kept Kokoro busy for longer than BUSY_WAIT_SECONDS."""
 
 
 def _get_kokoro():
@@ -67,7 +73,12 @@ def speak_local(text, voice=DEFAULT_VOICE, speed=1.0, lang="en-us"):
     if not clean:
         return None
     kokoro = _get_kokoro()
-    samples, sample_rate = kokoro.create(clean, voice=voice, speed=speed, lang=lang)
+    if not _speaking.acquire(timeout=BUSY_WAIT_SECONDS):
+        raise KokoroBusy("Kokoro is busy with other answers")
+    try:
+        samples, sample_rate = kokoro.create(clean, voice=voice, speed=speed, lang=lang)
+    finally:
+        _speaking.release()
     pcm = (np.clip(samples, -1.0, 1.0) * 32767).astype(np.int16)
     buf = io.BytesIO()
     with wave.open(buf, "wb") as wav:

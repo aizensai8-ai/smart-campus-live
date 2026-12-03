@@ -13,7 +13,7 @@ and serves the website:
   /api/history/<place-id> -> crowd over the last hours + usual quietest/busiest hour
   /api/ask          -> "Ask Bella": answers a typed question using live data + campus_info.txt
   /api/voice        -> same, but for a spoken question (turned into text on this laptop by voice.py)
-  /api/speak        -> an answer read aloud in Gemini's Leda voice (tts.py)
+  /api/speak        -> an answer read aloud: Kokoro (Rabbit voice) on this laptop (tts.py)
 """
 
 import asyncio
@@ -511,10 +511,31 @@ def open_document(name: str):
 
 class SpeakRequest(BaseModel):
     text: str
+    engine: str = ""       # "kokoro" = Rabbit voice: Kokoro only, never another voice
+
+
+def _kokoro_only(text):
+    """Rabbit voice: Kokoro on this laptop or a clear reason why not (the page shows it; it never swaps voices)."""
+    if not SETTINGS.get("tts_enabled", True):
+        raise HTTPException(status_code=503, detail="Rabbit voice is switched off on this laptop (tts_enabled in settings).")
+    try:
+        audio = kokoro_tts.speak_local(text)
+    except kokoro_tts.KokoroBusy:
+        raise HTTPException(status_code=503, detail="Rabbit voice is busy with other answers right now.")
+    except FileNotFoundError:
+        raise HTTPException(status_code=503, detail="Rabbit voice is not installed on this laptop (Kokoro model files missing).")
+    except Exception as error:
+        print(f"[Voice] Kokoro failed: {type(error).__name__}: {str(error)[:150]}")
+        raise HTTPException(status_code=503, detail="Rabbit voice could not make the sound on this laptop.")
+    if not audio:
+        raise HTTPException(status_code=400, detail="Nothing to read aloud.")
+    return Response(content=audio, media_type="audio/wav")
 
 
 @app.post("/api/speak")
 def speak_answer(request: SpeakRequest):
+    if request.engine == "kokoro":
+        return _kokoro_only(request.text[:1500])
     try:
         audio, note = tts.speak_result(request.text[:1500], SETTINGS)
     except Exception as error:

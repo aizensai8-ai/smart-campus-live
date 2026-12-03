@@ -37,7 +37,7 @@
     }
   </script>
   <link rel="stylesheet" href="{{ url_for('static', path='style.css') }}?v=20261203z">
-  <link rel="stylesheet" href="{{ url_for('static', path='theme.css') }}?v=20261204p1">
+  <link rel="stylesheet" href="{{ url_for('static', path='theme.css') }}?v=20261204p2">
   <link rel="stylesheet" href="{{ url_for('static', path='showcase.css') }}?v=20261203z">
   <link rel="stylesheet" href="{{ url_for('static', path='floormap.css') }}?v=20261204j">
   <link rel="stylesheet" href="{{ url_for('static', path='vendor/lenis.css') }}?v=1.3.27">
@@ -225,6 +225,13 @@
           <button type="button" class="quick-chip" data-quick-prompt="{{ qtext }}">{{ qtext }}</button>
           {% endfor %}
         </div>
+        <div class="voice-mode" role="radiogroup" aria-label="{{ assistant_name }}'s voice">
+          <span class="voice-mode-label">Voice</span>
+          <button type="button" class="voice-mode-btn" data-voice-mode="rabbit" role="radio" aria-checked="false"
+                  title="Rabbit: Kokoro, a natural voice made on this laptop">&#128007; Rabbit</button>
+          <button type="button" class="voice-mode-btn" data-voice-mode="turbo" role="radio" aria-checked="false"
+                  title="Turbo: this browser's own built-in voice, starts at once">&#9889; Turbo</button>
+        </div>
         <div class="ask-answer hidden" id="ask-answer">
           <span id="ask-text"></span>
           <button type="button" id="speak-button" class="speak hidden" title="Read aloud" aria-label="Read aloud">
@@ -246,8 +253,12 @@
           </div>
         </div>
         <div class="ask-fallback-note hidden" id="ask-fallback-note"></div>
+        <div class="voice-problem hidden" id="voice-problem" role="alert">
+          <span id="voice-problem-text"></span>
+          <button type="button" class="text-button" id="voice-problem-switch"></button>
+        </div>
         <div class="ask-note note-private">Privacy mode active: voice, questions, and answers stay 100% on this laptop.</div>
-        <div class="ask-note note-online">Online mode: voice converts offline; only text questions and head-counts go to Gemini (answered in Leda voice).</div>
+        <div class="ask-note note-online">Online mode: only text questions and head-counts go to Gemini; Bella speaks in the voice you pick (Rabbit on this laptop, Turbo in your browser).</div>
       </section>
 
       <!-- Live staff notices (visible to everyone; post/remove only on this laptop) -->
@@ -466,6 +477,13 @@
     <div class="voice-modal" data-lenis-prevent>
       <button type="button" id="voice-close" class="voice-close" title="Close voice mode" aria-label="Close voice mode">&times;</button>
       <div class="voice-title">{{ assistant_name }} Voice</div>
+      <div class="voice-mode" role="radiogroup" aria-label="{{ assistant_name }}'s voice">
+        <span class="voice-mode-label">Voice</span>
+        <button type="button" class="voice-mode-btn" data-voice-mode="rabbit" role="radio" aria-checked="false"
+                title="Rabbit: Kokoro, a natural voice made on this laptop">&#128007; Rabbit</button>
+        <button type="button" class="voice-mode-btn" data-voice-mode="turbo" role="radio" aria-checked="false"
+                title="Turbo: this browser's own built-in voice, starts at once">&#9889; Turbo</button>
+      </div>
       <div class="voice-orb-wrap">
         <button type="button" id="voice-orb" class="voice-orb" data-state="listening" aria-label="Tap orb to stop and send"></button>
       </div>
@@ -805,7 +823,11 @@
       speakButton.classList.toggle("hidden", !(source === "gemini" || source === "local" || source === "offline" || source === "documents" || source === "live" || source === "map" || source === "latest"));
     }
 
-    // Read aloud: first try Gemini's Leda voice; in Privacy mode (or if offline), use an offline female browser voice.
+    // Read aloud in the voice the student picked:
+    //   Rabbit = Kokoro, a natural voice made on this laptop (sentence by sentence, the first one after ~1-2 s)
+    //   Turbo  = this browser's own built-in voice (Web Speech API), starts at once, nothing sent to the laptop
+    // The pick is remembered on this device. A voice that fails says why, with a one-tap switch: it never
+    // swaps voices on its own.
     const FEMALE_VOICE_HINTS = ["zira", "heera", "hazel", "susan", "catherine", "linda", "eva", "kalpana", "aria", "jenny", "michelle", "samantha", "victoria", "karen", "moira", "tessa", "veena", "lekha", "female", "woman"];
 
     function isOfflineVoice(voice) {
@@ -844,29 +866,90 @@
 
     if ("speechSynthesis" in window) window.speechSynthesis.getVoices();
 
+    const IS_LOCAL = {{ "true" if is_local else "false" }};
+    const VOICE_KEY = "bella-voice-mode";
+    const VOICE_NAMES = { rabbit: "Rabbit", turbo: "Turbo" };
+    // First visit: Rabbit on the laptop, Turbo on phones (20 phones must not all wait for the laptop's CPU)
+    let voiceMode = IS_LOCAL ? "rabbit" : "turbo";
+    try {
+      const saved = localStorage.getItem(VOICE_KEY);
+      if (saved === "rabbit" || saved === "turbo") voiceMode = saved;
+    } catch (error) { /* private window: the pick lasts until the page closes */ }
+
+    const voiceProblem = document.getElementById("voice-problem");
+    const voiceProblemText = document.getElementById("voice-problem-text");
+    const voiceProblemSwitch = document.getElementById("voice-problem-switch");
     let currentAudio = null;
+    let stopCurrentAudio = null;
     let speakSession = 0;
+    let lastSpoken = null;        // what was (or should have been) said, to say it again after a switch
+    let speakingNow = false;
+    let lastFailed = false;
 
     function stopSpeaking() {
       speakSession++;
+      speakingNow = false;
       if (currentAudio) {
         currentAudio.onended = null;
         currentAudio.onerror = null;
         currentAudio.pause();
         currentAudio = null;
       }
+      if (stopCurrentAudio) stopCurrentAudio();
       if ("speechSynthesis" in window) window.speechSynthesis.cancel();
       speakButton.disabled = false;
     }
 
-    const IS_LOCAL = {{ "true" if is_local else "false" }};
+    function showVoiceMode() {
+      document.querySelectorAll("[data-voice-mode]").forEach((button) => {
+        const on = button.dataset.voiceMode === voiceMode;
+        button.classList.toggle("is-on", on);
+        button.setAttribute("aria-checked", on ? "true" : "false");
+      });
+      speakButton.title = `Read aloud (${VOICE_NAMES[voiceMode]} voice)`;
+    }
 
+    function hideVoiceProblem() {
+      voiceProblem.classList.add("hidden");
+    }
+
+    function reportVoiceProblem(message) {
+      const other = voiceMode === "rabbit" ? "turbo" : "rabbit";
+      voiceProblemText.textContent = message;
+      voiceProblemSwitch.textContent = `Use ${VOICE_NAMES[other]} instead`;
+      voiceProblemSwitch.dataset.mode = other;
+      voiceProblem.classList.remove("hidden");
+      if (window.onVoiceFallbackNote) window.onVoiceFallbackNote(message);    // the Voice Orb window shows it too
+      console.warn("[Voice]", message);
+    }
+
+    // Switching takes effect at once: an answer being read (or one that just failed) is read again in the new voice
+    function setVoiceMode(mode) {
+      if (!(mode in VOICE_NAMES)) return;
+      const replay = (speakingNow || lastFailed) && lastSpoken;
+      voiceMode = mode;
+      try { localStorage.setItem(VOICE_KEY, mode); } catch (error) { /* private window */ }
+      showVoiceMode();
+      hideVoiceProblem();
+      if (window.onVoiceFallbackNote) window.onVoiceFallbackNote(null);
+      if (replay) speak(replay.text, replay.onState);
+      else stopSpeaking();
+    }
+    document.querySelectorAll("[data-voice-mode]").forEach((button) => {
+      button.addEventListener("click", () => setVoiceMode(button.dataset.voiceMode));
+    });
+    voiceProblemSwitch.addEventListener("click", () => setVoiceMode(voiceProblemSwitch.dataset.mode));
+    showVoiceMode();
+
+    // Turbo: the browser's own voice. Returns null when it spoke (or was stopped), else what went wrong.
     async function speakWithBrowserVoice(text, mySession, notify) {
-      if (mySession !== speakSession || !("speechSynthesis" in window)) return;
+      if (!("speechSynthesis" in window) || typeof SpeechSynthesisUtterance === "undefined") {
+        return "This browser has no built-in voice, so Turbo can't speak here.";
+      }
       const voices = await loadBrowserVoices();
       const voice = pickOfflineFemaleVoice(voices) || voices.find((v) => (v.lang || "").startsWith("en")) || voices[0] || null;
-      if (mySession !== speakSession) return;
-      await new Promise((resolve) => {
+      if (mySession !== speakSession) return null;
+      return new Promise((resolve) => {
         const utterance = new SpeechSynthesisUtterance(text);
         if (voice) {
           utterance.voice = voice;
@@ -874,9 +957,21 @@
         } else {
           utterance.lang = "en-US";
         }
-        utterance.onend = resolve;
-        utterance.onerror = resolve;
-        notify("speaking");
+        let started = false;
+        const startTimer = setTimeout(() => {         // some browsers accept the text and never start
+          if (started || mySession !== speakSession) return;
+          window.speechSynthesis.cancel();
+          resolve("Turbo voice did not start in this browser.");
+        }, 5000);
+        utterance.onstart = () => { started = true; clearTimeout(startTimer); notify("speaking"); };
+        utterance.onend = () => { clearTimeout(startTimer); resolve(null); };
+        utterance.onerror = (event) => {
+          clearTimeout(startTimer);
+          const why = event && event.error;
+          if (why === "interrupted" || why === "canceled" || mySession !== speakSession) resolve(null);
+          else if (why === "not-allowed") resolve("The browser blocked Turbo voice: tap the speaker button to hear it.");
+          else resolve(`Turbo voice failed in this browser (${why || "unknown error"}).`);
+        };
         window.speechSynthesis.speak(utterance);
       });
     }
@@ -898,6 +993,7 @@
       return parts.filter((p) => p.trim()).length ? parts.filter((p) => p.trim()) : [text || ""];
     }
 
+    // One sentence of Rabbit voice from the laptop. Throws an Error whose message says what went wrong.
     async function fetchVoice(part) {
       const controller = new AbortController();
       const timer = setTimeout(() => controller.abort(), 10000);   // one sentence takes Kokoro ~1-3 s
@@ -905,72 +1001,91 @@
         const response = await fetch("/api/speak", {
           method: "POST",
           headers: { "Content-Type": "application/json" },
-          body: JSON.stringify({ text: part }),
+          body: JSON.stringify({ text: part, engine: "kokoro" }),
           signal: controller.signal
         });
-        if (!response.ok) throw new Error("Server voice not available");
+        if (!response.ok) {
+          let detail = "";
+          try { detail = (await response.json()).detail; } catch (error) { /* not JSON */ }
+          throw new Error(typeof detail === "string" && detail ? detail : "Rabbit voice is not available right now.");
+        }
         return await response.blob();
+      } catch (error) {
+        if (error.name === "AbortError") throw new Error("Rabbit voice took too long on the laptop.");
+        if (error instanceof TypeError) throw new Error("Could not reach the laptop for Rabbit voice.");
+        throw error;
       } finally {
         clearTimeout(timer);
       }
     }
 
+    // Plays one sentence. Returns null when it played (or was stopped), else what went wrong.
     function playVoice(blob, notify) {
       const url = URL.createObjectURL(blob);
       currentAudio = new Audio(url);
       return new Promise((resolve) => {
         const audio = currentAudio;
-        const finish = () => {
+        let finished = false;
+        const finish = (problem) => {
+          if (finished) return;
+          finished = true;
           URL.revokeObjectURL(url);
           audio.onended = null;
           audio.onerror = null;
-          resolve();
+          if (stopCurrentAudio === stop) stopCurrentAudio = null;
+          resolve(problem);
         };
-        audio.onended = finish;
-        audio.onerror = finish;
-        notify("speaking");
-        audio.play().catch(finish);
+        const stop = () => finish(null);
+        stopCurrentAudio = stop;
+        audio.onended = () => finish(null);
+        audio.onerror = () => finish("Rabbit voice sound could not be played in this browser.");
+        audio.play().then(() => notify("speaking")).catch((error) => finish(
+          error && error.name === "NotAllowedError" ? "The browser blocked the sound: tap the speaker button to hear it."
+            : error && error.name === "AbortError" ? null : "Rabbit voice sound could not be played in this browser."));
       });
+    }
+
+    // Rabbit: Kokoro speaks sentence by sentence; the next sentence is made while the current one plays.
+    async function speakWithKokoro(text, mySession, notify) {
+      const parts = splitForVoice(text);
+      try {
+        let next = fetchVoice(parts[0]);
+        next.catch(() => {});                 // handled below; avoids a console error if the student stops it
+        for (let i = 0; i < parts.length; i++) {
+          const blob = await next;
+          if (mySession !== speakSession) return null;
+          if (i + 1 < parts.length) { next = fetchVoice(parts[i + 1]); next.catch(() => {}); }
+          const problem = await playVoice(blob, notify);
+          if (problem || mySession !== speakSession) return problem;
+        }
+        return null;
+      } catch (error) {
+        return mySession === speakSession ? error.message : null;
+      }
     }
 
     async function speak(text, onState) {
       stopSpeaking();
+      hideVoiceProblem();
       const mySession = speakSession;
+      lastSpoken = { text, onState };
+      lastFailed = false;
+      speakingNow = true;
       speakButton.disabled = true;
       const notify = (state) => {
         if (onState && mySession === speakSession) onState(state);
       };
-      if (!IS_LOCAL) {
-        // Non-local phones use native browser speech directly so 20+ visitors never hammer laptop /api/speak CPU.
-        await speakWithBrowserVoice(text, mySession, notify);
-        if (mySession === speakSession) {
-          speakButton.disabled = false;
-          notify("done");
-        }
-        return;
+      const problem = voiceMode === "turbo"
+        ? await speakWithBrowserVoice(text, mySession, notify)
+        : await speakWithKokoro(text, mySession, notify);
+      if (mySession !== speakSession) return;
+      speakingNow = false;
+      speakButton.disabled = false;
+      if (problem) {
+        lastFailed = true;
+        reportVoiceProblem(problem);
       }
-      // Kokoro speaks sentence by sentence: the first sentence plays after ~1-2 s, and the next one is made
-      // while the current one plays, so a long answer never means a long silent wait.
-      const parts = splitForVoice(text);
-      let i = 0;
-      try {
-        let next = fetchVoice(parts[0]);
-        next.catch(() => {});                 // handled below; avoids a console error if the student stops it
-        for (; i < parts.length; i++) {
-          const blob = await next;
-          if (mySession !== speakSession) return;
-          if (i + 1 < parts.length) { next = fetchVoice(parts[i + 1]); next.catch(() => {}); }
-          await playVoice(blob, notify);
-          if (mySession !== speakSession) return;
-        }
-      } catch (error) {
-        // Kokoro not available or too slow: the offline Windows voice says the rest
-        if (mySession === speakSession) await speakWithBrowserVoice(parts.slice(i).join(" "), mySession, notify);
-      }
-      if (mySession === speakSession) {
-        speakButton.disabled = false;
-        notify("done");
-      }
+      notify("done");
     }
     speakButton.addEventListener("click", () => speak(askText.textContent));
 
