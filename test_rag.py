@@ -166,7 +166,8 @@ def main():
         ask.clear_answer_cache()
         rag.rebuild(saved_settings, wait=True)
         shutil.rmtree(tmp, ignore_errors=True)
-        for leftover in (BASE / f"rag_cache_{tmp.name}.json", BASE / f"unanswered_{tmp.name}.json"):
+        for leftover in (BASE / f"rag_cache_{tmp.name}.json", BASE / f"rag_cache_pages_{tmp.name}.json",
+                         BASE / f"unanswered_{tmp.name}.json"):
             leftover.unlink(missing_ok=True)
     print(f"RAG_TESTS_PASSED in {time.time() - start:.2f}s")
 

@@ -15,3 +15,4 @@ documents/campus/*.pdf
 # Accuracy test results (re-created by "Run evaluation")
 eval/last_result.json
 feedback_*.json
+backups/
