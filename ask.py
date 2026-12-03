@@ -211,20 +211,68 @@ def live_crowd_text(zones):
     return "\n".join(lines)
 
 
-def ask_local_ai(prompt, settings):
+def ask_local_ai(prompt, settings, max_words=None):
     """Asks the small AI running on this laptop (Ollama). Nothing leaves the laptop."""
+    options = {"temperature": 0, "seed": 7}     # Same question = same answer every time (no surprises in a demo)
+    if max_words:
+        options["num_predict"] = int(max_words * 2)
     body = json.dumps({
         "model": settings.get("local_model", "qwen3.5:2b-q4_K_M"),
         "messages": [{"role": "user", "content": prompt}],
         "think": False,                      # Short help-desk answers: skip long "thinking"
         "stream": False,
         "keep_alive": "2h",                  # Ollama normally unloads after 5 idle minutes; reloading made answers slow
-        "options": {"temperature": 0, "seed": 7},   # Same question = same answer every time (no surprises in a demo)
+        "options": options,
     }).encode("utf-8")
     request = urllib.request.Request(settings.get("ollama_url", "http://127.0.0.1:11434") + "/api/chat",
                                      data=body, headers={"Content-Type": "application/json"})
     with urllib.request.urlopen(request, timeout=25) as response:   # Never hang "Thinking..." forever if Ollama stalls
         return json.loads(response.read())["message"]["content"]
+
+
+REWRITE_BELOW = 0.60   # a clear question's best passage scores 0.66-0.96; loose ones that miss score below this
+UNDERSTAND_PROMPT = """A student asked the college help desk a question, often loosely or by voice.
+Rewrite it as ONE clear question in the official words used by college documents and VTU exam rules
+(CIE = internal marks, SEE = semester end exam). Keep it short (under 15 words). Keep names and places. Do not answer it.
+
+Student: will they let me into the final exam
+Official: What attendance and CIE marks are needed to be eligible to appear for the SEE?
+Student: how much do I need to score to clear a paper
+Official: What are the minimum marks needed to pass a course in CIE and SEE?
+Student: who runs this place
+Official: Who is the Principal of the college?
+Student: I'm hungry where do I go
+Official: Where is the canteen and when is it open?
+Student: can I skip class and go home early
+Official: What are the rules for leaving campus during class hours?
+Student: is the gym free for us
+Official: Is there a gym for students?
+Student: are jeans ok on campus
+Official: What is the dress code for students?
+
+Student: {question}
+Official:"""
+_understood = {}
+
+
+def understand_question(question, settings):
+    """Spoken questions are loose ("what's the condition for attending exam", "who is the boss here").
+    The laptop AI turns them into the official words the documents use, so the search finds the right page.
+    Returns "" if the AI is not reachable (the search then uses the question as it is)."""
+    key = (question.strip().lower(), settings.get("local_model", ""))
+    if key in _understood:
+        return _understood[key]
+    try:
+        text = ask_local_ai(UNDERSTAND_PROMPT.format(question=question.strip()), settings, max_words=20) or ""
+    except Exception:
+        return ""
+    text = text.strip().splitlines()[0].strip().strip('"').strip() if text.strip() else ""
+    if rag.is_not_found(text) or len(text) > 160:
+        text = ""
+    if len(_understood) > 500:
+        _understood.clear()
+    _understood[key] = text
+    return text
 
 
 def warm_up(settings):
@@ -751,6 +799,12 @@ def answer(question, zones, settings):
         crowd_question = bool(detected_watch) or (_mentions_zone(question, zones) and not hours_only) or _asks_about_crowd(question)
         notice_in_prompt = notice_first or _notice_overlaps(question)
         found, hits = rag.search(question, settings)   # always: a notice and a document can both matter
+        if not found or hits[0]["score"] < REWRITE_BELOW:
+            # Loose or spoken wording ("who is the boss here", "where can I eat") found nothing good:
+            # let the laptop AI put it in official words and search again with both wordings.
+            meaning = understand_question(question, settings)
+            if meaning:
+                found, hits = rag.search(question, settings, meaning=meaning)
         if notice_first and hits and hits[0]["score"] < NOTICE_DOC_MIN:
             hits = []   # a "today" question: the notice is the answer, weak document matches only confuse the small AI
 
@@ -772,6 +826,8 @@ def answer(question, zones, settings):
                                       crowd=use_crowd)
         local_prompt = _build_prompt(question, zones, settings, local_info, detected_watch, notice_first, is_local=True,
                                      crowd=use_crowd)
+        # The rewrite is used ONLY to search. The AI never sees it: shown to the AI, "official PIN code" made it
+        # pick a student's home PIN from a scanned form instead of the college's.
         if asked_in_kannada:
             online_prompt = online_prompt.replace("\n\nQuestion: ", _kannada_rule(asked_in_kannada) + "\n\nQuestion: ", 1)
         text, source, note = _run_ai_prompt(online_prompt, local_prompt, privacy_mode, key, settings)

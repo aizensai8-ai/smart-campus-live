@@ -357,6 +357,7 @@ def status(settings):
 
 WHO_RE = re.compile(r"\s*who\b", re.I)
 WHO_NAME_BONUS = 0.08
+FAQ_BONUS = 0.05   # a plain-words FAQ answer (it names its real source page) wins when it matches about as well
 # A person's name: a title before a capital letter, or a "Name of ..." label (forms like NAAC tables)
 # Also initials + surname ("S N CHANDRASHEKARA", "M S Sathish"), but not the college's own name "C Byregowda Institute"
 _NAME_MARK = re.compile(r"\b(?:Dr|Prof|Sri|Smt|Shri|Mr|Mrs|Ms)\b\.?\s*[A-Z]|\bName\b"
@@ -379,6 +380,12 @@ _STUDENT_WORDS = [
     (re.compile(r"\binternals\b|\binternal (?:marks|exams?|tests?|assessments?)\b", re.I), "CIE marks"),
     (re.compile(r"\bexternals\b|\bexternal (?:marks|exams?)\b|\b(?:final|semester|university) exams?\b", re.I), "SEE semester end examination"),
     (re.compile(r"\b(?:compulsory|mandatory)\b", re.I), "minimum required"),
+    (re.compile(r"\b(?:wear|wearing|clothes|clothing|outfit|uniform|jeans|t-?shirts?|shoes)\b", re.I), "dress code"),
+    (re.compile(r"\bhead of (?:the )?(?:college|institute|institution|cbit)\b|\b(?:college|institute) head\b"
+                r"|\bboss\b|\bin charge of (?:the )?college\b", re.I), "Principal"),
+    (re.compile(r"\b(?:food|eat|eating|hungry|snacks?|tea|coffee|meals?)\b", re.I), "canteen"),
+    (re.compile(r"\binternals?\b.{0,30}\bout of\b|\bout of\b.{0,30}\binternals?\b", re.I),
+     "maximum CIE marks weightage"),
     (re.compile(r"\bpass(?:ing)? marks?\b|\bmarks?\b.{0,25}\bpass\b|\bpass\b.{0,25}\bmarks?\b", re.I),
      "minimum marks to be secured for passing"),
     (re.compile(r"\binternals?\b.{0,40}\b(?:write|appear|sit|eligib\w*)\b"
@@ -392,13 +399,10 @@ def expand_student_words(question):
     return f"{question} ({'; '.join(extra)})" if extra else question
 
 
-def search(question, settings, k=4):
-    """Returns (found, hits). Each hit: {"score", "doc", "file", "page", "section", "text"}."""
-    _ensure(settings)
+def _search_once(question, settings, k, topic_words=None):
+    """One search with one wording. Returns (found, [(score, chunk index)] best first)."""
     with _lock:
         chunks, vectors, df, avg_len = _state["chunks"], _state["vectors"], _state["df"], _state["avg_len"]
-    if not chunks:
-        return False, []
     question = expand_student_words(question)
     q_words = _words(question)
     word_scores = _bm25_scores(q_words, chunks, df, avg_len)
@@ -420,6 +424,8 @@ def search(question, settings, k=4):
         score = (0.65 * meaning[i] + 0.35 * w) if meaning is not None else w
         if who and w > 0 and _name_near(chunk["text"], q_words):
             score += WHO_NAME_BONUS     # "Who is the principal?" wants the passage that NAMES the principal
+        if _SOURCE_LINE.search(chunk["text"]):
+            score += FAQ_BONUS
         combined.append((score, i))
     combined.sort(reverse=True)
 
@@ -431,14 +437,40 @@ def search(question, settings, k=4):
     # A key word of the question ("swimming", "helipad") that appears in no document at all usually means
     # the documents don't cover it - unless the meaning match is very strong (a typo or a synonym).
     missing = [w for w in set(q_words) if not df.get(w)]
+    if topic_words is not None:
+        # Searching with the AI's rewrite: only the student's own topic words count ("swimming" stays
+        # "swimming"); words the AI added or slang it translated away ("boss") do not
+        missing = [w for w in missing if w in topic_words]
     if found and missing and (meaning is None or max(meaning) < MEANING_STRONG):
         found = False
+    return found, combined[:k * 2]
+
+
+def search(question, settings, k=4, meaning=""):
+    """Returns (found, hits). Each hit: {"score", "doc", "file", "page", "section", "text"}.
+    `meaning`: the same question in official words, written by the laptop AI ("who is the boss here" ->
+    "Who is the Principal?"). Both wordings are searched and each passage keeps its better score, so a clear
+    question is never made worse by the rewrite, and a loose one is rescued by it."""
+    _ensure(settings)
+    with _lock:
+        chunks = _state["chunks"]
+    if not chunks:
+        return False, []
+    found, ranked = _search_once(question, settings, k)
+    if meaning:
+        found2, ranked2 = _search_once(meaning, settings, k, topic_words=set(_words(question)))
+        if found2:
+            best = {}
+            for score, i in (ranked if found else []) + ranked2:
+                best[i] = max(best.get(i, 0.0), score)
+            ranked = sorted(((score, i) for i, score in best.items()), reverse=True)
+            found = True
     if not found:
         return False, []
 
-    top = combined[0][0]
+    top = ranked[0][0]
     hits = []
-    for score, i in combined[:k]:
+    for score, i in ranked[:k]:
         if hits and score < top * 0.75:         # keep only passages close to the best one
             break
         c = chunks[i]
@@ -464,8 +496,32 @@ def cite_label(hit):
     return f"{hit['doc']}, {where}" if where else hit["doc"]
 
 
+_SOURCE_LINE = re.compile(r"^Source:\s*(.+?),\s*(pages?\b.*)$", re.I | re.M)
+
+
+def _original_pages(hit):
+    """A plain-words FAQ passage ends with "Source: VTU 2022 Scheme Regulations, page 19 and page 22".
+    The chip should open THAT real page, so the FAQ passage is swapped for the original pages it names."""
+    m = _SOURCE_LINE.search(hit.get("text", ""))
+    if not m:
+        return [hit]
+    doc, pages = m.group(1).strip(), [int(p) for p in re.findall(r"\d+", m.group(2))]
+    with _lock:
+        chunks = _state["chunks"]
+    faq_words = set(_words(hit["text"]))
+    out = []
+    for page in pages:
+        same_page = [c for c in chunks if c["doc"] == doc and c["page"] == page]
+        if same_page:
+            c = max(same_page, key=lambda c: len(faq_words & c["_word_set"]))
+            out.append({"score": hit.get("score", 0), "doc": c["doc"], "file": c["file"], "page": c["page"],
+                        "section": c["section"], "text": c["text"]})
+    return out or [hit]
+
+
 def citations(hits, answer_text):
     """Picks the passages the answer actually used (shared words), best first, max 3, no duplicates."""
+    hits = [h2 for h in hits for h2 in _original_pages(h)]
     answer_words = set(_words(answer_text))
     scored = [(len(answer_words & set(_words(h["text"]))), -n, h) for n, h in enumerate(hits)]
     best = max(s[0] for s in scored) if scored else 0
@@ -576,7 +632,9 @@ def is_not_found(text):
 # for the exam itself" must not throw away the real answer. Topic words ("password", "fee") still count.
 _BACKGROUND_WORDS = {"exam", "examination", "student", "course", "semester", "class", "today", "now", "year"}
 # Where an answer can be cut: after a sentence or ";", or before ", but / however / although ..."
-_ANSWER_PARTS = re.compile(r"(?<=[.!?])\s+|;\s*|,\s*(?=(?:but|however|although|though|yet)\b)", re.I)
+# (not after "Dr." / "Mr." / "Prof." or an initial like "R.": "Dr. Vasudeva R." is one name, not two sentences)
+_ANSWER_PARTS = re.compile(r"(?<!\bDr\.)(?<!\bMr\.)(?<!\bMs\.)(?<!\bMrs\.)(?<!\bProf\.)(?<!\bSt\.)(?<!\b[A-Z]\.)"
+                           r"(?<=[.!?])\s+|;\s*|,\s+", re.I)
 
 
 def drop_hedge(question, text):
