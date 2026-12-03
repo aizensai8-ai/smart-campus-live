@@ -772,6 +772,11 @@ def _desk(settings):
     return "reception" if "hospital" in settings.get("site_name", "").lower() else "front office"
 
 
+# Said after "I could not find this...": the question really is on the office's Admin page (step 4), where staff can
+# type the answer, and Bella uses it from the next question on
+PASSED_ON = "I've passed your question to the office, so I can answer it next time."
+
+
 def _not_found_answer(question, settings):
     low = re.sub(r"[^a-z ]", "", (question or "").lower()).strip()
     if low in GREETINGS:
@@ -779,8 +784,8 @@ def _not_found_answer(question, settings):
         return {"answer": f"Hi! I'm {name}. Ask me about admissions, exams, fees, placements, "
                           f"or how busy a place is right now.", "source": "rules", "citations": []}
     rag.log_unanswered(settings, question)
-    return {"answer": rag.NOT_FOUND.format(desk=_desk(settings)), "source": "documents", "citations": [],
-            "not_found": True}
+    return {"answer": rag.NOT_FOUND.format(desk=_desk(settings)) + " " + PASSED_ON, "source": "documents",
+            "citations": [], "not_found": True}
 
 
 # ---------- Latest facts (typed by staff on the Admin page) ----------
@@ -806,7 +811,7 @@ PERSON_RE = re.compile(r"\b(?:Dr|Prof|Mr|Mrs|Ms|Smt|Sri|Shri)\b\.?\s+[A-Z]")
 
 
 def _fact_reply(hit, extra=""):
-    cite = {"label": f"Latest update · {hit['section']} · updated {latest_facts.nice_date(hit['updated'])}",
+    cite = {"label": latest_facts.cite_label(hit["section"], hit["updated"], hit.get("answer")),
             "latest": True, "snippet": hit["fact_text"][:280]}
     return {"answer": (_ended(hit["fact_text"]) + extra) if extra else hit["fact_text"], "source": "latest",
             "citations": [cite]}
@@ -1056,7 +1061,7 @@ def answer(question, zones, settings):
         if source in ("local", "gemini") and hits and not watch_zone:
             text = rag.drop_hedge(question, text)   # keep a right answer that ends with "...not given in the facts"
         if source in ("local", "gemini") and rag.is_not_found(text) and not watch_zone:
-            text = rag.NOT_FOUND.format(desk=_desk(settings))
+            text = rag.NOT_FOUND.format(desk=_desk(settings)) + " " + PASSED_ON
             rag.log_unanswered(settings, question)
         elif source in ("local", "gemini"):
             if hits and rag.unsupported_numbers(text, given):

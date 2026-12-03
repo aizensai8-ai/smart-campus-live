@@ -431,6 +431,24 @@ def unanswered(request: Request):
     return {"questions": rag.list_unanswered(SETTINGS)}
 
 
+class AnswerRequest(BaseModel):
+    question: str
+    answer: str
+
+
+@app.post("/api/unanswered/answer")
+def answer_unanswered(item: AnswerRequest, request: Request):
+    """The office types the answer to a question Bella could not answer: no document needed. Bella uses it from
+    the next question on (the same question, or the same question in other words)."""
+    _laptop_only(request, "Answering questions")
+    try:
+        latest_facts.save_answer(item.question, item.answer)
+    except ValueError as error:
+        raise HTTPException(status_code=400, detail=str(error))
+    rag.remove_unanswered(SETTINGS, item.question)
+    return {**_facts_changed(), "questions": rag.list_unanswered(SETTINGS)}
+
+
 @app.delete("/api/unanswered")
 def clear_unanswered(request: Request):
     _laptop_only(request, "The unanswered questions log")

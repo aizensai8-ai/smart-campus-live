@@ -47,7 +47,7 @@ def fact_hit(fact, score):
 def main():
     start = time.time()
     tmp = Path(tempfile.mkdtemp())
-    saved = (latest_facts.FACTS_FILE, notices.NOTICE_FILE, rag.rebuild)
+    saved = (latest_facts.FACTS_FILE, notices.NOTICE_FILE, rag.rebuild, rag._unanswered_file)
     settings = dict(app.SETTINGS)
     try:
         latest_facts.use_file(tmp / "facts.json")
@@ -135,10 +135,42 @@ def main():
         assert rebuilt == [True, True, True]
         page = laptop.get("/admin").text
         assert 'id="fact-form"' in page and "Latest facts" in page
+
+        # 6. Questions Bella could not answer: the student is told it was passed on, the office types the answer
+        #    (no document), it leaves the list, and Bella answers it word for word next time
+        rag._unanswered_file = lambda s: tmp / "unanswered.json"
+        out = ask._not_found_answer("Is there a swimming pool?", settings)
+        assert out["answer"].endswith(ask.PASSED_ON) and "front office" in out["answer"] and rag.is_not_found(out["answer"])
+        rag.log_unanswered(settings, "is there a  SWIMMING pool?")
+        rag.log_unanswered(settings, "Can I bring my dog?")
+        assert len(rag.list_unanswered(settings)) == 3
+        must_fail(lambda: latest_facts.save_answer("Is there a swimming pool?", "  "), "answer")
+        assert phone.post("/api/unanswered/answer", json={"question": "Can I bring my dog?", "answer": "Yes."}).status_code == 403
+        res = laptop.post("/api/unanswered/answer",
+                          json={"question": "Is there a swimming pool?", "answer": "No, the college has no swimming pool."})
+        assert res.status_code == 200, res.text
+        assert [q["question"] for q in res.json()["questions"]] == ["Can I bring my dog?"]     # both copies gone
+        answer = res.json()["facts"][0]
+        assert answer["kind"] == "answer" and answer["topic"] == "Is there a swimming pool?" and rebuilt[-1] is True
+        assert laptop.post("/api/unanswered/answer", json={"question": "x", "answer": ""}).status_code == 400
+        # Answering the same question again replaces the answer (no second copy)
+        latest_facts.save_answer("IS THERE A SWIMMING POOL?", "No, there is no swimming pool on campus.")
+        assert [f["text"] for f in latest_facts.list_facts()] == ["No, there is no swimming pool on campus."]
+        assert latest_facts.recent(7) == []                     # an office answer is not an announcement
+        pool = next(c for c in latest_facts.chunks())
+        hit = {"score": 0.9, "doc": pool["doc"], "file": None, "page": None, "section": pool["section"],
+               "text": pool["text"], "latest": True, "fact_text": pool["fact_text"], "updated": pool["updated"],
+               "answer": pool["answer"]}
+        out = ask._latest_fact_answer("Is there a swimming pool in the college?", [hit], settings)
+        assert out["answer"] == "No, there is no swimming pool on campus." and out["source"] == "latest", out
+        assert out["citations"][0]["label"].startswith("Answered by the office · updated "), out
+        page = laptop.get("/admin").text
+        assert "/api/unanswered/answer" in page and "Save answer" in page
     finally:
         latest_facts.use_file(saved[0])
         notices.use_file(saved[1])
         rag.rebuild = saved[2]
+        rag._unanswered_file = saved[3]
         ask.clear_answer_cache()
     print(f"LATEST_FACTS_TESTS_PASSED in {time.time() - start:.2f}s")
 

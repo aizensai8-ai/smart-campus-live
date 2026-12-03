@@ -514,7 +514,7 @@ def search(question, settings, k=4, meaning=""):
         hits.append({"score": round(score, 3), "doc": c["doc"], "file": c["file"], "page": c["page"],
                      "section": c["section"], "text": c["text"]})
         if c.get("latest"):
-            hits[-1].update(latest=True, fact_text=c["fact_text"], updated=c["updated"])
+            hits[-1].update(latest=True, fact_text=c["fact_text"], updated=c["updated"], answer=c["answer"])
     # A staff "latest fact" close to the best match is always kept, even 5th or later: it is the newest information,
     # and older pages about the same thing must not push it out
     for score, i in ranked[len(hits):]:
@@ -522,7 +522,7 @@ def search(question, settings, k=4, meaning=""):
         if c.get("latest") and score >= top * 0.75:
             hits.append({"score": round(score, 3), "doc": c["doc"], "file": c["file"], "page": c["page"],
                          "section": c["section"], "text": c["text"], "latest": True, "fact_text": c["fact_text"],
-                         "updated": c["updated"]})
+                         "updated": c["updated"], "answer": c["answer"]})
     return True, hits
 
 
@@ -585,7 +585,7 @@ def citations(hits, answer_text):
         item = {"doc": h["doc"], "page": h["page"], "section": h["section"].title() if not h["page"] else "",
                 "label": cite_label(h), "snippet": " ".join(h["text"].split())[:280], "quote": quote, "match": overlap}
         if h.get("latest"):
-            item.update(latest=True, label=f"Latest update · {h['section']} · updated {latest_facts.nice_date(h['updated'])}")
+            item.update(latest=True, label=latest_facts.cite_label(h["section"], h["updated"], h.get("answer")))
         if h.get("file"):
             # Opens our "cited passage" page: the exact lines highlighted on that page, plus the original document
             item["url"] = "/cite?" + urlencode({"file": h["file"], "page": h["page"] or 1, "q": quote[:300]}, quote_via=quote_url)
@@ -850,6 +850,21 @@ def list_unanswered(settings):
         return json.loads(path.read_text(encoding="utf-8")) if path.exists() else []
     except (ValueError, OSError):
         return []
+
+
+def remove_unanswered(settings, question):
+    """The office answered this question: every copy of it leaves the list (same words, any capitals or spaces)."""
+    key = " ".join((question or "").lower().split())
+    path = _unanswered_file(settings)
+    with _lock:
+        items = list_unanswered(settings)
+        kept = [q for q in items if " ".join(q.get("question", "").lower().split()) != key]
+        if len(kept) != len(items):
+            try:
+                path.write_text(json.dumps(kept, ensure_ascii=False, indent=1), encoding="utf-8")
+            except OSError:
+                pass
+    return len(items) - len(kept)
 
 
 def clear_unanswered(settings):

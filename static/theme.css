@@ -296,3 +296,8 @@ html.motion-on .stat, html.motion-on .panel-card { animation: none; }
 .voice-modal .voice-mode { justify-content: center; margin-top: 10px; }
 .voice-problem { display: flex; align-items: center; flex-wrap: wrap; gap: 8px 12px; margin-top: 8px; font-size: 0.8rem; font-weight: 600; color: var(--high); }
 .voice-problem.hidden { display: none; }
+.doc-list li.answer-row { display: block; padding-top: 0; }
+.answer-row .fact-form { margin-top: 0; }
+.answer-row textarea { font: inherit; padding: 8px 12px; border: 1px solid var(--line); border-radius: 10px; background: #fff; resize: vertical; width: 100%; }
+.answer-row textarea:focus { outline: 2px solid var(--accent); outline-offset: 1px; }
+.doc-list li.answer-row .buzz-row { flex-direction: row; align-items: center; margin-top: 0; }

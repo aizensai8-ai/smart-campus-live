@@ -5,7 +5,7 @@
   <meta name="viewport" content="width=device-width, initial-scale=1">
   <title>Documents · {{ site_name }}</title>
   <link rel="stylesheet" href="{{ url_for('static', path='style.css') }}?v=20261203z">
-  <link rel="stylesheet" href="{{ url_for('static', path='theme.css') }}?v=20261204p1">
+  <link rel="stylesheet" href="{{ url_for('static', path='theme.css') }}?v=20261204p4">
 </head>
 <body class="admin-body">
   <header class="admin-top">
@@ -36,7 +36,7 @@
         win over older documents. Write each one as a full sentence.</p>
       <form id="fact-form" class="fact-form">
         <label class="fact-field">Topic
-          <input id="fact-topic" type="text" maxlength="60" placeholder="e.g. Principal" required></label>
+          <input id="fact-topic" type="text" maxlength="200" placeholder="e.g. Principal" required></label>
         <label class="fact-field">The fact
           <textarea id="fact-text" maxlength="400" rows="2" placeholder="e.g. The principal of CBIT Kolar is Dr. … (since June 2025)." required></textarea></label>
         <div class="buzz-row">
@@ -56,7 +56,9 @@
     <section class="admin-card">
       <div class="card-strip"><span class="strip-title"><span class="stop-dot">4</span>Questions {{ assistant_name }} could not answer</span>
         <button type="button" class="text-button" id="clear-unanswered">Clear</button></div>
-      <p class="admin-hint">Add a document that answers these, and {{ assistant_name }} will know next time.</p>
+      <p class="admin-hint">Students were told to ask the office. Press <strong>Answer</strong>, type the answer, and
+        {{ assistant_name }} uses it from the next question on (also when it is asked in other words). No document needed.
+        Saved answers are in step 2, where you can edit or remove them.</p>
       <ul class="doc-list" id="unanswered-list"></ul>
     </section>
 
@@ -172,15 +174,97 @@
       }
     }
 
+    let justAnswered = "";      // shown once at the top of the list, right where the answer was typed
+
     async function loadUnanswered() {
       const res = await fetch("/api/unanswered");
       if (!res.ok) return;
       const data = await res.json();
       unansweredList.replaceChildren();
-      if (!data.questions.length) {
-        unansweredList.appendChild(row("Nothing yet", "Every question so far was answered from the documents."));
+      if (justAnswered) {
+        const done = row(`✓ Saved: ${justAnswered}`, `${"{{ assistant_name }}"} uses this answer from now on · edit or remove it in step 2`);
+        done.classList.add("eval-pass");
+        unansweredList.appendChild(done);
+        justAnswered = "";
       }
-      for (const q of data.questions) unansweredList.appendChild(row(q.question, q.time));
+      if (!data.questions.length) {
+        unansweredList.appendChild(row("No unanswered questions right now", "New ones show up here when a student asks something Bella can't answer."));
+      }
+      // The same question asked several times shows once, with how many times and when it was last asked
+      const groups = new Map();
+      for (const q of data.questions) {
+        const key = q.question.toLowerCase().replace(/\s+/g, " ").trim();
+        if (groups.has(key)) groups.get(key).times += 1;
+        else groups.set(key, { question: q.question, time: q.time, times: 1 });
+      }
+      for (const g of groups.values()) {
+        const sub = `last asked ${g.time}` + (g.times > 1 ? ` · asked ${g.times} times` : "");
+        const li = row(g.question, sub, "Answer", () => openAnswerForm(li, g.question));
+        unansweredList.appendChild(li);
+      }
+    }
+
+    // The office answers a question right here: saved as a fact, Bella uses it at once
+    function openAnswerForm(li, question) {
+      const open = unansweredList.querySelector(".answer-row");
+      if (open) {
+        const same = open.previousElementSibling === li;
+        open.remove();
+        if (same) return;
+      }
+      const formRow = document.createElement("li");
+      formRow.className = "answer-row";
+      const form = document.createElement("form");
+      form.className = "fact-form";
+      const box = document.createElement("textarea");
+      box.maxLength = 400;
+      box.rows = 2;
+      box.required = true;
+      box.placeholder = "The answer as a full sentence, e.g. No, the college does not have a swimming pool.";
+      box.setAttribute("aria-label", `Answer to: ${question}`);
+      const buttons = document.createElement("div");
+      buttons.className = "buzz-row";
+      const save = document.createElement("button");
+      save.type = "submit";
+      save.className = "pill-button";
+      save.innerHTML = "Save answer &rarr;";
+      const cancel = document.createElement("button");
+      cancel.type = "button";
+      cancel.className = "text-button";
+      cancel.textContent = "Cancel";
+      cancel.addEventListener("click", () => formRow.remove());
+      const status = document.createElement("span");
+      status.className = "mono-label";
+      status.setAttribute("role", "status");
+      buttons.append(save, cancel, status);
+      form.append(box, buttons);
+      formRow.appendChild(form);
+      li.after(formRow);
+      box.focus();
+      form.addEventListener("submit", async (event) => {
+        event.preventDefault();
+        save.disabled = true;
+        status.textContent = "Saving…";
+        try {
+          const res = await fetch("/api/unanswered/answer", { method: "POST", headers: { "Content-Type": "application/json" },
+            body: JSON.stringify({ question, answer: box.value }) });
+          const data = await res.json();
+          if (!res.ok) {
+            status.textContent = typeof data.detail === "string" ? data.detail : "Type the answer first.";
+            save.disabled = false;
+            return;
+          }
+          showFacts(data.facts);
+          loadDocuments();
+          justAnswered = question;
+          loadUnanswered();
+          if (window.loadInsights) loadInsights();
+          factStatus.textContent = `Saved the answer to "${question}". ${"{{ assistant_name }}"} uses it from now on.`;
+        } catch (error) {
+          status.textContent = "Could not save. Is the app still running?";
+          save.disabled = false;
+        }
+      });
     }
 
     document.getElementById("upload-form").addEventListener("submit", async (event) => {
@@ -233,7 +317,9 @@
         list.appendChild(row("No latest facts yet", "Add one above, e.g. Topic: Principal, The fact: The principal is Dr. …"));
       }
       for (const f of facts) {
-        list.appendChild(row(`${f.topic}: ${f.text}`, `Updated ${f.updated_label}`, "Edit", () => {
+        const isAnswer = f.kind === "answer";
+        list.appendChild(row(isAnswer ? `${f.topic} → ${f.text}` : `${f.topic}: ${f.text}`,
+          (isAnswer ? "Office answer to a student's question · " : "") + `Updated ${f.updated_label}`, "Edit", () => {
           editingFact = f.id;
           factTopic.value = f.topic;
           factText.value = f.text;

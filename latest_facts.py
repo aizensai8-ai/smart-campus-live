@@ -17,7 +17,7 @@ from pathlib import Path
 BASE_DIR = Path(__file__).resolve().parent
 FACTS_FILE = BASE_DIR / "latest_facts_campus.json"
 MAX_FACTS = 100
-TOPIC_CHARS = 60
+TOPIC_CHARS = 200                   # a topic, or a student's whole question (office answers)
 TEXT_CHARS = 400
 DOC_NAME = "Latest update"          # the name Bella's search and citations use for these facts
 _lock = threading.Lock()
@@ -110,14 +110,45 @@ def nice_date(iso):
     return f"{d.day} {d.strftime('%b %Y')}"
 
 
+def save_answer(question, text):
+    """The office answers a question Bella could not: stored as a fact whose topic is the student's question, so
+    Bella's search finds it for the same question and for the same question in other words. Answering the same
+    question again replaces the old answer."""
+    question, text = _clean(question, TOPIC_CHARS), _clean(text, TEXT_CHARS)
+    if not question or not text:
+        raise ValueError("Type the answer first.")
+    with _lock:
+        items = _read_all()
+        for item in items:
+            if item["topic"].lower() == question.lower():
+                item.update(text=text, kind="answer", updated=date.today().isoformat())
+                _write_all(items)
+                return item
+        if len(items) >= MAX_FACTS:
+            raise ValueError(f"There are already {MAX_FACTS} facts and answers. Remove an old one first.")
+        item = {"id": str(time.time_ns()), "topic": question, "text": text, "kind": "answer",
+                "updated": date.today().isoformat()}
+        items.append(item)
+        _write_all(items)
+    return item
+
+
+def cite_label(topic, updated, answer=False):
+    """The source chip under Bella's answer."""
+    if answer:
+        return f"Answered by the office · updated {nice_date(updated)}"
+    return f"Latest update · {topic} · updated {nice_date(updated)}"
+
+
 def recent(days=7):
-    """Facts changed in the last `days` days (for "any new announcements?")."""
+    """Facts changed in the last `days` days (for "any new announcements?"). Office answers to single student
+    questions are not announcements."""
     since = (date.today() - timedelta(days=days)).isoformat()
-    return [f for f in list_facts() if f.get("updated", "") >= since]
+    return [f for f in list_facts() if f.get("updated", "") >= since and f.get("kind") != "answer"]
 
 
 def chunks():
     """The facts as search passages: one passage per fact, marked so Bella knows they are the newest."""
     return [{"doc": DOC_NAME, "file": None, "page": None, "section": f["topic"],
              "text": f"{f['topic']}: {f['text']}", "latest": True, "fact_text": f["text"],
-             "updated": f.get("updated", "")} for f in list_facts()]
+             "updated": f.get("updated", ""), "answer": f.get("kind") == "answer"} for f in list_facts()]
