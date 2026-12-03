@@ -39,7 +39,7 @@ NOT_FOUND = "I could not find this in the college documents. Please ask the {des
 _STOP = set("""a an the is are was were be been am do does did of to in on at for from by with and or
 not no it its this that these those what when where which who whom why how can could should would will
 i me my we our you your he she they them there here about into than then so if as any some much many
-tell please kindly know need want get got college campus cbit bella""".split())
+tell please kindly know need want get got college campus cbit bella happen happens happened happening""".split())
 _PAGE_MARK = re.compile(r"^\s*-{3,}\s*page\s+(\d+)\s*-{3,}\s*$", re.IGNORECASE)
 
 _lock = threading.Lock()
@@ -548,10 +548,13 @@ def is_not_found(text):
                                   "do not contain", "does not contain", "do not specify", "does not specify",
                                   "not specified")) or bool(
         # "There is no scholarship mentioned in the documents" is a guess about what is missing, not an answer
-        re.search(r"\b(no|not|nothing)\b[^.]{0,60}\b(mentioned|stated|listed|given|found)\b", low)
+        re.search(r"\b(no|not|nothing)\b[^.]{0,60}\b(mentioned|stated|listed|given|found|provided|specified|included)\b", low)
         or re.search(r"\b(documents|passages|facts) (provided|given)\b", low))
 
 
+# Words that only set the scene in a question ("attendance criteria for EXAM"): a tail saying "nothing was given
+# for the exam itself" must not throw away the real answer. Topic words ("password", "fee") still count.
+_BACKGROUND_WORDS = {"exam", "examination", "student", "course", "semester", "class", "today", "now", "year"}
 # Where an answer can be cut: after a sentence or ";", or before ", but / however / although ..."
 _ANSWER_PARTS = re.compile(r"(?<=[.!?])\s+|;\s*|,\s*(?=(?:but|however|although|though|yet)\b)", re.I)
 
@@ -572,7 +575,7 @@ def drop_hedge(question, text):
             if i == 0:
                 return text
             kept = text[:ends[i - 1]].strip().rstrip(";,:").strip()
-            asked = set(_words(question))
+            asked = set(_words(question)) - _BACKGROUND_WORDS
             if is_not_found(kept) or len(_words(kept)) < 3 or (asked & set(_words(text[a:]))) - set(_words(kept)):
                 return text
             return kept if kept.endswith((".", "!", "?")) else kept + "."

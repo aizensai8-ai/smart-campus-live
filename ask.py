@@ -584,6 +584,39 @@ def _asks_about_crowd(question):
     return any(re.search(rf"\b{re.escape(w)}\b", low) for w in CROWD_WORDS)
 
 
+LIVE_STATUS_WORDS = ("busy", "crowd", "crowded", "rush", "packed", "full", "quiet", "empty")
+
+
+def _live_status_answer(question, zones, detected_watch):
+    """ "Is the Library busy right now?" is answered straight from the camera count, in a fixed sentence.
+    The small AI used to say odd things like "2 of 5 people full, making it busy around 11 AM"."""
+    if detected_watch or not zones:
+        return None
+    low = (question or "").lower()
+    if not (any(re.search(rf"\b{w}\b", low) for w in LIVE_STATUS_WORDS) or "how many people" in low):
+        return None
+    named = [zone for zid, zone in zones.items() if zid.lower() in low or zone.status()["name"].lower() in low]
+    if len(named) != 1:
+        return None
+    s = named[0].status()
+    if not s["online"]:
+        text = f"The {s['name']} camera is offline right now, so I have no live count."
+    elif s.get("spot_mode"):
+        text = f"{s['name']} is {'occupied' if s['count'] > 0 else 'free'} right now."
+    else:
+        verb, people = ("is", "person") if s["count"] == 1 else ("are", "people")
+        text = (f"There {verb} {s['count']} {people} in the {s['name']} right now, {s['percent']}% of its capacity "
+                f"of {s['capacity']}, so it is {LEVEL_WORDS[s['level']]}.")
+    # Usual hours only from college hours (8 AM - 5 PM): a camera left running at night must not say "quietest at 12 AM"
+    usual = {h: c for h, c in history.usual_hourly_counts(s["id"], days=7, min_samples=5).items() if 8 <= h <= 16}
+    if len(usual) >= 2:
+        quiet, busy = min(usual, key=usual.get), max(usual, key=usual.get)
+        text += (f" It is usually quietest around {history._hour_label(quiet)} "
+                 f"and busiest around {history._hour_label(busy)}.")
+    return {"answer": text, "source": "live",
+            "citations": [{"label": "Live camera count, " + time.strftime("%I:%M %p").lstrip("0"), "live": True}]}
+
+
 def _desk(settings):
     return "reception" if "hospital" in settings.get("site_name", "").lower() else "front office"
 
@@ -668,6 +701,9 @@ def answer(question, zones, settings):
     matched_places = match_visit_places(question, settings)
     if not (detected_watch and len(matched_places) <= 1) and is_plan_request(question, matched_places):
         return _answer_plan(question, zones, settings, matched_places, privacy_mode, key)
+    live_answer = _live_status_answer(question, zones, detected_watch)
+    if live_answer:
+        return live_answer
 
     cache_key = _status_cache_key(question, zones, settings)
     leader_event = None

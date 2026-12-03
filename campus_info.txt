@@ -1,18 +1,20 @@
 CAMPUS INFORMATION FOR ASK CAMPUS
 College: C Byregowda Institute of Technology (CBIT), Kolar
-(From the official website cbitkolar.edu.in on 28 November 2026, plus details from CBIT students. Items marked "not listed" are not known - students should ask the front office.)
+(From the official website cbitkolar.edu.in on 28 November 2026, principal, contacts and events updated on 3 December 2026, plus details from CBIT students. Items marked "not listed" are not known - students should ask the front office.)
 
 ABOUT THE COLLEGE
 - Full name: C Byregowda Institute of Technology (CBIT), Kolar. Established in 2009.
 - Address: CBIT Campus, Kolar - Srinivaspura Main Road, Thoradevandahalli, Kolar - 563101, Karnataka.
 - Campus: 18-acre residential campus on Kolar's Srinivaspura Road.
 - Website: https://cbitkolar.edu.in
+- Principal (current, name): Dr. Shivaraju R (college website, 3 December 2026). Older reports may name the principal of their year.
 - Engineering departments (BE): Computer Science & Engineering, Computer Engineering, Electronics and Communication Engineering, Civil Engineering, Artificial Intelligence and Machine Learning, Information Science & Engineering, Mechanical Engineering.
 - Basic sciences: Engineering Physics, Engineering Mathematics, Engineering Chemistry.
 - Admissions 2026-27: open. BE CET code E184, BE COMEDK code E202. Apply at https://cbitkolar.edu.in/admissions-apply-now/
 
 COLLEGE TIMINGS
-- Students must reach college by 9:00 to 9:10 AM.
+- Students must reach college by 9:00 to 9:10 AM. No entry to class after 9:05 AM (Code of Conduct).
+- Morning tea break: 10:50 AM to 11:10 AM.
 - Lunch break: 1:00 PM to 1:40 PM.
 
 FINDING YOUR WAY (from students)
@@ -31,7 +33,9 @@ CONTACT
 - Admissions: 08152-282404, 08152-282405, 6360281836
 - Office: 6360281836
 - General: 9945995599
-- Email: principal@cbitkolar.edu.in
+- Principal: Dr. Shivaraju R, principal@cbitkolar.edu.in, +91 99866 02652
+- Email: principal@cbitkolar.edu.in (college email: cbitkolar@gmail.com)
+- Heads of departments, office, exam section, accounts, placement officer and hostel officer: see the Contact Us page document.
 - Office hours: not listed - ask the front office.
 - Fees: paid at the college office. The college bank counter opens at 10:00 AM.
 
@@ -104,12 +108,11 @@ EVENTS THAT HAPPEN EVERY YEAR (from the website, 2026 dates)
 - Induction programme for lateral entry BE students (1 September 2026).
 - National Science Day celebration (7 March 2026) and International Women's Day celebration (13 March 2026).
 
-RECENT EVENTS (from the website)
+RECENT EVENTS (from the website, newest first)
+- 3 December 2026: QUANTUM QUEST 2.0, a 24-hour hackathon (the latest event).
 - 17 November 2026: Project Expo "Aavishkarothsava-2026" (Inter-Collegiate Project Expo).
 - 4 November 2026: Kannada Rajyothsava Celebration 2026.
-- 29 October 2026: CSE six-day SDP on "Explore the Frontiers of Data Engineering".
-- 17 October 2026: Civil two-day SDP on "Building the Future - A Hands-on Journey into BIMS and Revit".
-- Latest news and announcements: https://cbitkolar.edu.in/category/news-and-events/
+- The full dated list is in the News and Events page document.
 
 ADD MORE DETAILS BELOW (optional)
 - College closing time:

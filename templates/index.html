@@ -726,7 +726,7 @@
       askText.textContent = text;
       showFallbackNote(note);
       showCitations(citations);
-      speakButton.classList.toggle("hidden", !(source === "gemini" || source === "local" || source === "offline" || source === "documents"));
+      speakButton.classList.toggle("hidden", !(source === "gemini" || source === "local" || source === "offline" || source === "documents" || source === "live"));
     }
 
     // Read aloud: first try Gemini's Leda voice; in Privacy mode (or if offline), use an offline female browser voice.
