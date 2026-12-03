@@ -90,7 +90,6 @@
       <div class="buzz-levels" id="buzz-levels" role="group" aria-label="Quick levels"></div>
       <div class="buzz-row">
         <label class="buzz-field">Volume <input type="number" id="buzz-volume" min="0" max="100" step="0.01" inputmode="decimal"> %</label>
-        <label class="buzz-field"><input type="checkbox" id="buzz-relay"> Click the blue relay too (only needed once the lamp is wired)</label>
       </div>
       <div class="buzz-row">
         <button type="button" class="text-button" id="buzz-test">Test beep</button>
@@ -312,7 +311,6 @@
     loadInsights();
     // ---------- Buzzer ----------
     const buzzVolume = document.getElementById("buzz-volume");
-    const buzzRelay = document.getElementById("buzz-relay");
     const buzzStatus = document.getElementById("buzz-status");
     const BUZZ_LEVELS = [0.02, 0.05, 0.1, 0.25, 0.5, 1, 5, 25, 50, 100];
     function buzzMarkChip() {
@@ -336,17 +334,16 @@
         buzzStatus.textContent = "Type a volume from 0 to 100 (decimals like 0.05 are fine).";
         return null;
       }
-      return { volume, relay: buzzRelay.checked };
+      return { volume };
     }
     function buzzShowSaved(b) {
-      document.getElementById("buzz-now").textContent = `Saved: ${b.volume}%${b.relay ? " + relay" : ""} on ${b.port}`;
+      document.getElementById("buzz-now").textContent = `Saved: ${b.volume}% on ${b.port}`;
     }
     async function loadBuzzer() {
       const res = await fetch("/api/buzzer");
       if (!res.ok) return;
       const b = await res.json();
       buzzVolume.value = b.volume;
-      buzzRelay.checked = b.relay;
       buzzShowSaved(b);
       buzzMarkChip();
     }

@@ -228,7 +228,6 @@ html.motion-on .stat, html.motion-on .panel-card { animation: none; }
 .buzz-row { display: flex; flex-wrap: wrap; align-items: center; gap: 12px 20px; margin-top: 14px; }
 .buzz-field { display: inline-flex; align-items: center; gap: 8px; font-size: 0.9rem; }
 .buzz-field input[type="number"] { width: 96px; font: inherit; padding: 6px 10px; border: 1px solid var(--line); border-radius: 10px; }
-.buzz-field input[type="checkbox"] { width: 18px; height: 18px; accent-color: var(--accent); }
 .eval-details { margin-top: 10px; }
 .eval-details summary { cursor: pointer; font-weight: 600; color: var(--accent-dark); padding: 6px 0; }
 .eval-rows li, #eval-rows li { padding-left: 12px; border-left: 3px solid transparent; }

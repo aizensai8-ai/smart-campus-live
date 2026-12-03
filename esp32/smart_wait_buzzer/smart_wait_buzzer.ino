@@ -4,10 +4,8 @@
 //
 // Commands over USB serial (115200 baud), sent by esp32_alert.py:
 //   V<volume> set buzzer volume in percent, decimals allowed: "V1", "V0.5", "V0.05", "V40"   (default 1)
-//   R0 / R1   relay stays still during alerts (quiet, default) / relay switches with the buzzer
-//   1         buzzer ON (+ relay if R1)  0  buzzer + relay OFF
-//   2         buzzer ON for 3 seconds, then OFF (the Smart Wait alert) (+ relay if R1)
-// The relay is a mechanical switch: its click cannot be made quieter, only skipped (R0).
+//   1         relay + buzzer ON          0  relay + buzzer OFF
+//   2         relay + buzzer ON for 3 seconds, then OFF (the Smart Wait alert)
 //
 // How the volume works: the buzzer pin is switched on and off very fast (PWM) and is only "on" for
 // VOLUME percent of the time, so the buzzer gets that share of the power. No extra parts needed.
@@ -18,10 +16,6 @@ const int BUZZER_PIN = 5;
 const int PWM_BITS = 12;
 const long PWM_MAX = 4095;
 long volumeHundredths = 100;  // volume in hundredths of a percent: 100 = 1% (start quiet)
-bool relayEnabled = false;    // no click unless asked for (R1), e.g. once the USB lamp is wired to it
-
-void relayOn()  { if (relayEnabled) digitalWrite(RELAY_PIN, LOW); }
-void relayOff() { digitalWrite(RELAY_PIN, HIGH); }
 
 void buzzerOn() {
   long duty = volumeHundredths * PWM_MAX / 10000;
@@ -80,7 +74,7 @@ void setup() {
   analogWriteResolution(BUZZER_PIN, PWM_BITS);
   digitalWrite(RELAY_PIN, HIGH);   // Relay OFF (active-low)
   buzzerOff();
-  Serial.println("Ready: V<volume %> R<0|1 relay> 1 = ON, 0 = OFF, 2 = 3s Pulse");
+  Serial.println("Ready: V<volume %, decimals ok> , 1 = ON, 0 = OFF, 2 = 3s Pulse");
 }
 
 void loop() {
@@ -92,27 +86,20 @@ void loop() {
       long wanted = readVolume();
       volumeHundredths = constrain(wanted, 0L, 10000L);
       printVolume();
-    } else if (command == 'R' || command == 'r') {
-      unsigned long start = millis();
-      int c = -1;
-      while (c < 0 && millis() - start < 200) c = Serial.read();
-      relayEnabled = (c == '1');
-      if (!relayEnabled) relayOff();
-      Serial.println(relayEnabled ? "Relay: used during alerts" : "Relay: stays off (quiet)");
     } else if (command == '1') {
-      relayOn();
+      digitalWrite(RELAY_PIN, LOW);
       buzzerOn();
       Serial.println("Status: ON");
     } else if (command == '0') {
-      relayOff();
+      digitalWrite(RELAY_PIN, HIGH);
       buzzerOff();
       Serial.println("Status: OFF");
     } else if (command == '2') {
-      relayOn();
+      digitalWrite(RELAY_PIN, LOW);
       buzzerOn();
       Serial.println("Status: 3s Pulse ON");
       delay(3000);
-      relayOff();
+      digitalWrite(RELAY_PIN, HIGH);
       buzzerOff();
       Serial.println("Status: Pulse Complete (OFF)");
     }
