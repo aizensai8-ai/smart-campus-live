@@ -2,7 +2,8 @@
 voice.py - turns a spoken question into text, right here on the laptop.
 
 Uses faster-whisper "small" (offline, cached locally) in English only.
-Tries GPU (int8_float16) first, and falls back to CPU (int8) if GPU is unavailable or out of memory.
+Runs on the CPU (int8, about 2 s per question). On this laptop the GPU try always failed (missing CUDA
+libraries) and only cost start-up time and a scary log line, so it is off: set TRY_GPU = True to test it again.
 """
 
 import io
@@ -14,6 +15,7 @@ import numpy as np
 os.environ.setdefault("HF_HUB_DISABLE_SYMLINKS_WARNING", "1")   # Hide a harmless Windows download warning
 os.environ.setdefault("HF_HUB_DISABLE_TELEMETRY", "1")          # Never send usage statistics to Hugging Face
 
+TRY_GPU = False
 _model = None
 _model_device = None
 _lock = threading.Lock()
@@ -35,7 +37,7 @@ def _get_model(model_name, force_cpu=False):
     with _lock:
         if _model is None or (force_cpu and _model_device != "cpu"):
             print(f"[Voice] Loading {model_name} speech model...")
-            if not force_cpu:
+            if not force_cpu and TRY_GPU:
                 try:
                     model = _load_whisper(model_name, device="cuda", compute_type="int8_float16")
                     # Verify CUDA runtime libraries (e.g. cublas) work before keeping it on GPU
@@ -87,12 +89,12 @@ def transcribe(audio_bytes, model_name="small"):
 
     model = _get_model(model_name)
     try:
-        segments, _ = model.transcribe(sound_wave, language="en", beam_size=1)
+        segments, _ = model.transcribe(sound_wave, language="en", beam_size=1, vad_filter=True, without_timestamps=True)
         return " ".join(segment.text.strip() for segment in segments).strip()
     except RuntimeError as error:
         if _model_device == "cuda":
             print(f"[Voice] GPU out of memory ({str(error)[:120]}), switching speech model to CPU int8.")
             model = _get_model(model_name, force_cpu=True)
-            segments, _ = model.transcribe(sound_wave, language="en", beam_size=1)
+            segments, _ = model.transcribe(sound_wave, language="en", beam_size=1, vad_filter=True, without_timestamps=True)
             return " ".join(segment.text.strip() for segment in segments).strip()
         raise

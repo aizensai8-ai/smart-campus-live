@@ -10,10 +10,12 @@ For every place (zone) in settings.json this file runs two helpers in the backgr
 """
 
 import os
+import socket
 import statistics
 import threading
 import time
 from collections import deque
+from urllib.parse import urlsplit
 
 os.environ.setdefault("OPENCV_LOG_LEVEL", "SILENT")      # Hide OpenCV's technical warnings (we print our own)
 os.environ.setdefault("OPENCV_FFMPEG_LOGLEVEL", "-8")   # Hide FFmpeg's technical network messages
@@ -90,6 +92,16 @@ class CameraReader(threading.Thread):
         self.online = False
         self.running = True
 
+    def phone_reachable(self, timeout=1.5):
+        """True if something answers at the phone camera's address (IP and port). Nothing is sent."""
+        try:
+            parts = urlsplit(self.source)
+            port = parts.port or (443 if parts.scheme == "https" else 554 if parts.scheme == "rtsp" else 80)
+            with socket.create_connection((parts.hostname, port), timeout=timeout):
+                return True
+        except (OSError, ValueError, TypeError):
+            return False
+
     def open_camera(self):
         if isinstance(self.source, int):
             camera = cv2.VideoCapture(self.source, cv2.CAP_DSHOW)   # Faster way to open webcams on Windows
@@ -98,7 +110,11 @@ class CameraReader(threading.Thread):
             return camera
         if self.is_video_file:
             return cv2.VideoCapture(self.source)
-        # Phone cameras: give up after 5 seconds if the phone isn't answering, then retry
+        # Phone cameras: first a 1.5-second "is the phone there at all?" check. If not, skip the real open:
+        # it would block for 5 seconds and print FFmpeg warnings that look like errors in the terminal.
+        if not self.phone_reachable():
+            return cv2.VideoCapture()                               # an empty (closed) camera = "not found"
+        # Give up after 5 seconds if the phone answers but sends no video, then retry
         return cv2.VideoCapture(self.source, cv2.CAP_FFMPEG,
                                 [cv2.CAP_PROP_OPEN_TIMEOUT_MSEC, 5000, cv2.CAP_PROP_READ_TIMEOUT_MSEC, 5000])
 

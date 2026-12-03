@@ -1,9 +1,9 @@
 """
 tts.py - reads Bella's English answers aloud.
 
-- Privacy mode: Kokoro TTS on this laptop ("af_heart" voice).
-- Online mode: Gemini's "Leda" voice, falling back automatically to Kokoro if Gemini
-  hits a rate limit, times out, or is offline.
+- Both modes (default): Kokoro TTS on this laptop ("af_heart" voice), about 3 seconds, nothing sent.
+- Only if settings.json has "tts_engine": "gemini" and Online mode is on: Gemini's "Leda" voice,
+  falling back automatically to Kokoro if Gemini hits a rate limit, times out, or is offline.
 """
 
 import base64
@@ -18,7 +18,9 @@ def speak_result(text, settings):
     if not settings.get("tts_enabled", True):
         return None, None
 
-    if settings.get("privacy_mode", True):
+    # Kokoro (on this laptop, about 3 s) is used in BOTH modes by default: Gemini's voice over venue Wi-Fi was
+    # slower than the page waits, so students heard the robotic browser voice. Set "tts_engine": "gemini" to change.
+    if settings.get("privacy_mode", True) or settings.get("tts_engine", "kokoro") == "kokoro":
         return kokoro_tts.speak_local(text), None
 
     key = os.environ.get("GEMINI_API_KEY", "").strip()

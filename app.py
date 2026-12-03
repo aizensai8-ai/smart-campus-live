@@ -60,6 +60,11 @@ if not SETTINGS_FILE.exists():
     raise SystemExit(f"Settings file not found: {SETTINGS_FILE.name}")
 SETTINGS = json.loads(SETTINGS_FILE.read_text(encoding="utf-8"))
 SETTINGS.setdefault("privacy_mode", True)
+# Online mode (Gemini) is PARKED: Bella, the voice and the speech-to-text all run on this laptop.
+# The Gemini code is kept; set "online_mode": true in settings.json to bring the switch back.
+ONLINE_MODE = SETTINGS.get("online_mode", False) is True
+if not ONLINE_MODE:
+    SETTINGS["privacy_mode"] = True
 history.use_file(BASE_DIR / SETTINGS.get("history_file", "crowd_history.db"))
 notices.use_file(BASE_DIR / (f"notices_{THEME}.json" if THEME else "notices_campus.json"))
 
@@ -88,6 +93,7 @@ async def lifespan(app):
     recorder = history.Recorder(zones, save_every_seconds=int(SETTINGS.get("history_save_seconds", 60)))
     recorder.start()
     rag.rebuild(SETTINGS)                # Read the college documents in the background
+    ask.warm_up(SETTINGS)                # Load the laptop AI now, so the first question is fast
     voice.preload(SETTINGS.get("voice_model", "small"))
     kokoro_tts.preload()
     yield
@@ -153,6 +159,7 @@ async def dashboard(request: Request):
         "ask_example": SETTINGS.get("ask_example", "Is the library busy right now?"),
         "zones": [zone.status() for zone in view_zones.values()],
         "privacy_mode": bool(SETTINGS.get("privacy_mode", True)),
+        "online_mode": ONLINE_MODE,
         "ghost_view": bool(SETTINGS.get("ghost_view", False)) if is_local else True,
         "notices": notices.list_notices(),
         "is_local": is_local,
@@ -248,6 +255,8 @@ def set_privacy(change: PrivacyRequest, request: Request):
     # Only someone sitting at THIS laptop may switch Privacy mode (not phones on the Wi-Fi)
     if not _is_local_request(request):
         raise HTTPException(status_code=403, detail="Privacy mode can only be changed on the laptop itself")
+    if not ONLINE_MODE:
+        return {"privacy_mode": True, "note": "Online mode is parked: everything runs on this laptop."}
     SETTINGS["privacy_mode"] = change.on
     print(f"[Privacy] Privacy mode turned {'ON - nothing leaves this laptop' if change.on else 'OFF - Gemini is used'}")
     return {"privacy_mode": change.on}
@@ -533,8 +542,18 @@ def this_laptops_address():
     return None
 
 
+def _port_in_use(port):
+    with socket.socket(socket.AF_INET, socket.SOCK_STREAM) as probe:
+        probe.settimeout(0.5)
+        return probe.connect_ex(("127.0.0.1", port)) == 0
+
+
 if __name__ == "__main__":
     port = int(SETTINGS.get("port", 8000))
+    if _port_in_use(port):
+        print(f"\nSmart Campus Live is ALREADY RUNNING in another window (port {port} is busy).")
+        print(f"Just open http://localhost:{port} - or stop the other window with Ctrl + C, then start again.\n")
+        raise SystemExit(1)
     print(f"\nTheme: {SETTINGS.get('site_name')}  (settings file: {SETTINGS_FILE.name})")
     print(f"Open on this laptop:          http://localhost:{port}")
     address = this_laptops_address()

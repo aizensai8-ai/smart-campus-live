@@ -54,6 +54,7 @@ def preload():
     def load():
         try:
             _get_kokoro()
+            speak_local("Hello.")          # the first sound is always slower: make it now, not for a judge
         except Exception as error:
             print(f"[Voice] Kokoro not loaded (will use browser voice): {type(error).__name__}: {str(error)[:200]}")
 

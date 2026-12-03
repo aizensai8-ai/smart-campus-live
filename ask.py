@@ -218,12 +218,27 @@ def ask_local_ai(prompt, settings):
         "messages": [{"role": "user", "content": prompt}],
         "think": False,                      # Short help-desk answers: skip long "thinking"
         "stream": False,
+        "keep_alive": "2h",                  # Ollama normally unloads after 5 idle minutes; reloading made answers slow
         "options": {"temperature": 0, "seed": 7},   # Same question = same answer every time (no surprises in a demo)
     }).encode("utf-8")
     request = urllib.request.Request(settings.get("ollama_url", "http://127.0.0.1:11434") + "/api/chat",
                                      data=body, headers={"Content-Type": "application/json"})
     with urllib.request.urlopen(request, timeout=25) as response:   # Never hang "Thinking..." forever if Ollama stalls
         return json.loads(response.read())["message"]["content"]
+
+
+def warm_up(settings):
+    """At start-up, in the background: loads the laptop AI and the meaning-search model into memory, so the
+    first student question is as fast as the rest. Nothing leaves the laptop."""
+    def work():
+        try:
+            ask_local_ai("Reply with one word: ready", settings)
+            rag._embed(["warm up"], settings, "query")
+            print("[Bella] Laptop AI warmed up and kept loaded.")
+        except Exception as error:
+            print(f"[Bella] Laptop AI not ready yet ({type(error).__name__}) - is Ollama running?")
+
+    threading.Thread(target=work, name="ai-warm-up", daemon=True).start()
 
 
 def ask_gemini(prompt, key, settings):

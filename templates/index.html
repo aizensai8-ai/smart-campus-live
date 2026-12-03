@@ -25,7 +25,7 @@
     }
   </script>
   <link rel="stylesheet" href="{{ url_for('static', path='style.css') }}?v=20261203z">
-  <link rel="stylesheet" href="{{ url_for('static', path='theme.css') }}?v=20261203e4">
+  <link rel="stylesheet" href="{{ url_for('static', path='theme.css') }}?v=20261203f1">
   <link rel="stylesheet" href="{{ url_for('static', path='showcase.css') }}?v=20261203z">
   <link rel="stylesheet" href="{{ url_for('static', path='vendor/lenis.css') }}?v=1.3.27">
 </head>
@@ -44,8 +44,9 @@
       </div>
       <div class="topbar-actions">
         {% if is_local %}
-        <button type="button" id="privacy-switch" class="privacy-switch" data-on="{{ 'true' if privacy_mode else 'false' }}"
-                title="Switch between on-laptop AI and Gemini cloud (works only on this laptop)">
+        <button type="button" id="privacy-switch" class="privacy-switch{{ '' if online_mode else ' is-locked' }}" data-on="{{ 'true' if privacy_mode else 'false' }}"
+                {% if not online_mode %}data-locked="true" aria-disabled="true"{% endif %}
+                title="{{ 'Switch between on-laptop AI and Gemini cloud (works only on this laptop)' if online_mode else 'Fully offline: the AI, voice and cameras all run on this laptop. Nothing is sent anywhere.' }}">
           <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true">
             <rect x="3" y="11" width="18" height="11" rx="2" ry="2"></rect>
             <path d="M7 11V7a5 5 0 0 1 10 0v4"></path>
@@ -597,7 +598,7 @@
       document.body.classList.toggle("is-private", on);
     }
     showPrivacy(PRIVACY_MODE);
-    if (privacySwitch) {
+    if (privacySwitch && privacySwitch.dataset.locked !== "true") {   // locked = Online mode parked: always private
       privacySwitch.addEventListener("click", async () => {
         try {
           const response = await fetch("/api/privacy", {
@@ -788,6 +789,58 @@
       });
     }
 
+    // Cuts an answer into sentence-sized pieces for Kokoro (very short pieces are joined, "Dr. Rao" stays whole).
+    function splitForVoice(text) {
+      const sentences = (text || "").replace(/\s+/g, " ").trim().split(/(?<=[.!?])\s+(?=[A-Z0-9"'(])/);
+      const parts = [];
+      for (let s of sentences) {
+        while (s.length > 240) {                       // a very long sentence: cut at a comma or semicolon
+          const cut = Math.max(s.lastIndexOf(", ", 220), s.lastIndexOf("; ", 220));
+          if (cut < 60) break;
+          parts.push(s.slice(0, cut + 1));
+          s = s.slice(cut + 2);
+        }
+        if (parts.length && parts[parts.length - 1].length < 40) parts[parts.length - 1] += " " + s;
+        else parts.push(s);
+      }
+      return parts.filter((p) => p.trim()).length ? parts.filter((p) => p.trim()) : [text || ""];
+    }
+
+    async function fetchVoice(part) {
+      const controller = new AbortController();
+      const timer = setTimeout(() => controller.abort(), 10000);   // one sentence takes Kokoro ~1-3 s
+      try {
+        const response = await fetch("/api/speak", {
+          method: "POST",
+          headers: { "Content-Type": "application/json" },
+          body: JSON.stringify({ text: part }),
+          signal: controller.signal
+        });
+        if (!response.ok) throw new Error("Server voice not available");
+        return await response.blob();
+      } finally {
+        clearTimeout(timer);
+      }
+    }
+
+    function playVoice(blob, notify) {
+      const url = URL.createObjectURL(blob);
+      currentAudio = new Audio(url);
+      return new Promise((resolve) => {
+        const audio = currentAudio;
+        const finish = () => {
+          URL.revokeObjectURL(url);
+          audio.onended = null;
+          audio.onerror = null;
+          resolve();
+        };
+        audio.onended = finish;
+        audio.onerror = finish;
+        notify("speaking");
+        audio.play().catch(finish);
+      });
+    }
+
     async function speak(text, onState) {
       stopSpeaking();
       const mySession = speakSession;
@@ -804,38 +857,23 @@
         }
         return;
       }
+      // Kokoro speaks sentence by sentence: the first sentence plays after ~1-2 s, and the next one is made
+      // while the current one plays, so a long answer never means a long silent wait.
+      const parts = splitForVoice(text);
+      let i = 0;
       try {
-        const controller = new AbortController();
-        const timer = setTimeout(() => controller.abort(), 25000);
-        const response = await fetch("/api/speak", {
-          method: "POST",
-          headers: { "Content-Type": "application/json" },
-          body: JSON.stringify({ text: text }),
-          signal: controller.signal
-        });
-        clearTimeout(timer);
-        const note = response.headers.get("X-Fallback-Note");
-        if (note) {
-          showFallbackNote(note);
-          if (window.onVoiceFallbackNote) window.onVoiceFallbackNote(note);
+        let next = fetchVoice(parts[0]);
+        next.catch(() => {});                 // handled below; avoids a console error if the student stops it
+        for (; i < parts.length; i++) {
+          const blob = await next;
+          if (mySession !== speakSession) return;
+          if (i + 1 < parts.length) { next = fetchVoice(parts[i + 1]); next.catch(() => {}); }
+          await playVoice(blob, notify);
+          if (mySession !== speakSession) return;
         }
-        if (!response.ok) throw new Error("Server voice not available");
-        const url = URL.createObjectURL(await response.blob());
-        if (mySession !== speakSession) { URL.revokeObjectURL(url); return; }
-        currentAudio = new Audio(url);
-        await new Promise((resolve) => {
-          const finish = () => {
-            URL.revokeObjectURL(url);
-            if (currentAudio) { currentAudio.onended = null; currentAudio.onerror = null; }
-            resolve();
-          };
-          currentAudio.onended = finish;
-          currentAudio.onerror = finish;
-          notify("speaking");
-          currentAudio.play().catch(finish);
-        });
       } catch (error) {
-        await speakWithBrowserVoice(text, mySession, notify);
+        // Kokoro not available or too slow: the offline Windows voice says the rest
+        if (mySession === speakSession) await speakWithBrowserVoice(parts.slice(i).join(" "), mySession, notify);
       }
       if (mySession === speakSession) {
         speakButton.disabled = false;

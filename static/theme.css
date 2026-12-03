@@ -270,3 +270,6 @@ html.motion-on .stat, html.motion-on .panel-card { animation: none; }
   .float-pill, .float-pill:hover { transition: none; transform: none; }
   .pill-orb { animation: none; }
 }
+
+/* Online mode parked: the privacy badge is a label, not a switch */
+.privacy-switch.is-locked { cursor: default; }

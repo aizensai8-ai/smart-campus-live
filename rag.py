@@ -17,6 +17,7 @@ Nothing here talks to the internet: Ollama runs on this laptop.
 
 import hashlib
 import json
+import logging
 import math
 import re
 import threading
@@ -42,6 +43,7 @@ tell please kindly know need want get got college campus cbit bella""".split())
 _PAGE_MARK = re.compile(r"^\s*-{3,}\s*page\s+(\d+)\s*-{3,}\s*$", re.IGNORECASE)
 
 _lock = threading.Lock()
+_build_lock = threading.RLock()   # one document read at a time (RLock: _ensure holds it while it rebuilds)
 _state = {"key": None, "chunks": [], "vectors": None, "df": {}, "avg_len": 1.0,
           "version": 0, "building": False, "last_embed_try": 0.0, "docs": []}
 
@@ -77,6 +79,25 @@ def _pdf_pages(path):
     from pypdf import PdfReader
     reader = PdfReader(str(path))
     return [(i + 1, page.extract_text() or "") for i, page in enumerate(reader.pages)]
+
+
+# pypdf prints "Ignoring wrong pointing object ..." for every slightly broken PDF: harmless, only noise
+logging.getLogger("pypdf").setLevel(logging.ERROR)
+
+
+def _pages_cache_file(settings):
+    return BASE_DIR / f"rag_cache_pages_{theme_name(settings)}.json"
+
+
+def _cached_pages(path, cache):
+    """Reading a big PDF takes many seconds, so the text of each file is saved once and re-used until the
+    file changes (same name, size and time stamp). Only text is saved, on this laptop."""
+    stat = path.stat()
+    key = f"{path.name}|{stat.st_size}|{stat.st_mtime_ns}"
+    if key not in cache:
+        pages = _pdf_pages(path) if path.suffix.lower() == ".pdf" else _text_pages(path)
+        cache[key] = [[number, text] for number, text in pages]
+    return key, [(number, text) for number, text in cache[key]]
 
 
 def _text_pages(path):
@@ -141,11 +162,19 @@ def _load_all(settings):
         chunks += part
         docs.append({"name": info.name, "title": part[0]["doc"] if part else info.stem, "pages": 1,
                      "chunks": len(part), "bytes": info.stat().st_size, "builtin": True})
+    cache_path = _pages_cache_file(settings)
+    try:
+        cache = json.loads(cache_path.read_text(encoding="utf-8")) if cache_path.exists() else {}
+    except (ValueError, OSError):
+        cache = {}
+    saved_keys = set(cache)
+    used = {}
     for path in sorted(documents_dir(settings).iterdir()):
         if not path.is_file() or path.suffix.lower() not in ALLOWED_TYPES:
             continue
         try:
-            pages = _pdf_pages(path) if path.suffix.lower() == ".pdf" else _text_pages(path)
+            key, pages = _cached_pages(path, cache)
+            used[key] = cache[key]
         except Exception as error:
             print(f"[Documents] Could not read {path.name}: {type(error).__name__}")
             continue
@@ -155,6 +184,11 @@ def _load_all(settings):
         chunks += part
         docs.append({"name": path.name, "title": display_name(path.name), "pages": len(pages),
                      "chunks": len(part), "bytes": path.stat().st_size, "builtin": False})
+    if set(used) != saved_keys:      # save new files, forget deleted ones
+        try:
+            cache_path.write_text(json.dumps(used), encoding="utf-8")
+        except OSError:
+            pass
     return chunks, docs
 
 
@@ -205,7 +239,8 @@ def _coverage(query_words, chunks):
 def _embed(texts, settings, kind):
     prefix = "search_query: " if kind == "query" else "search_document: "
     body = json.dumps({"model": settings.get("embed_model", EMBED_MODEL_DEFAULT),
-                       "input": [prefix + t[:2000] for t in texts]}).encode("utf-8")
+                       "input": [prefix + t[:2000] for t in texts],
+                       "keep_alive": "2h"}).encode("utf-8")   # stay loaded: no slow reload after 5 idle minutes
     request = urllib.request.Request(settings.get("ollama_url", "http://127.0.0.1:11434") + "/api/embed",
                                      data=body, headers={"Content-Type": "application/json"})
     with urllib.request.urlopen(request, timeout=60) as response:
@@ -248,8 +283,14 @@ def _settings_key(settings):
 
 
 def rebuild(settings, wait=False):
-    """(Re)reads every document. Runs in the background unless wait=True."""
+    """(Re)reads every document. Runs in the background unless wait=True.
+    Only ONE read runs at a time (_build_lock): a caller that arrives during a read waits for it instead of
+    starting another one (before, every question asked during start-up started a new full read)."""
     def work():
+        with _build_lock:
+            _work()
+
+    def _work():
         try:
             chunks, docs = _load_all(settings)
             df = {}
@@ -292,7 +333,11 @@ def _ensure(settings):
         retry_vectors = (_state["vectors"] is None and _state["chunks"] and not _state["building"]
                          and time.monotonic() - _state["last_embed_try"] > 60)
     if stale:
-        rebuild(settings, wait=True)
+        with _build_lock:                      # waits here if the start-up read is still running
+            with _lock:
+                still_stale = _state["key"] != _settings_key(settings)
+            if still_stale:
+                rebuild(settings, wait=True)
     elif retry_vectors:
         rebuild(settings)
 
