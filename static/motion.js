@@ -11,11 +11,13 @@
   const askInput = document.getElementById("ask-input");
   let lenis = null;
 
-  function goTo(target, focusAsk) {
-    if (lenis) lenis.scrollTo(target, { offset: -84 });
-    else target.scrollIntoView({ block: "start" });
+  function goTo(target, focusAsk, offset) {
+    if (lenis) lenis.scrollTo(target, { offset: offset == null ? -84 : offset });
+    else target.scrollIntoView({ block: offset == null ? "start" : "center" });
     if (focusAsk && askInput) askInput.focus({ preventScroll: true });
   }
+  // Shared with map.js so tapping a map stop scrolls the same smooth way
+  window.smartCampus = { goTo: (target, opts) => goTo(target, false, opts && opts.offset) };
   document.querySelectorAll('a[href="#ask"], a[href="#places"]').forEach((link) => {
     link.addEventListener("click", (event) => {
       const target = document.querySelector(link.getAttribute("href"));
@@ -25,25 +27,22 @@
     });
   });
 
-  // The pill hides while the hero (which has its own button) or the Ask box is on screen.
+  // The pill hides while the hero (which has its own button), the Ask box or the footer is on screen.
   if (pill && "IntersectionObserver" in window) {
     const visible = new Set();
-    const watch = [document.querySelector(".hero"), askSection].filter(Boolean);
-    new IntersectionObserver((entries) => {
+    const observer = new IntersectionObserver((entries) => {
       entries.forEach((e) => (e.isIntersecting ? visible.add(e.target) : visible.delete(e.target)));
       pill.classList.toggle("is-hidden", visible.size > 0);
-    }, { threshold: 0.2 }).observe(watch[0]);
-    if (watch[1]) new IntersectionObserver((entries) => {
-      entries.forEach((e) => (e.isIntersecting ? visible.add(e.target) : visible.delete(e.target)));
-      pill.classList.toggle("is-hidden", visible.size > 0);
-    }, { threshold: 0.2 }).observe(watch[1]);
+    }, { threshold: 0.2 });
+    [document.querySelector(".hero"), askSection, document.querySelector("footer")]
+      .filter(Boolean).forEach((el) => observer.observe(el));
   }
 
   // ---------- 2. Motion only when the visitor allows it and GSAP loaded ----------
   const reduce = window.matchMedia("(prefers-reduced-motion: reduce)").matches;
   const gsap = window.gsap;
   const ScrollTrigger = window.ScrollTrigger;
-  if (reduce || !gsap || !ScrollTrigger) return;
+  if (reduce || !gsap || !ScrollTrigger) { html.classList.remove("motion-pending"); return; }
   gsap.registerPlugin(ScrollTrigger);
   if (window.SplitText) gsap.registerPlugin(window.SplitText);
   html.classList.add("motion-on");
@@ -69,6 +68,7 @@
       window.SplitText.create(title, {
         type: "words,chars",
         onSplit(self) {
+          html.classList.remove("motion-pending");   // the letters are hidden by the flip's start state now
           return gsap.from(self.chars, {
             rotationX: -95, yPercent: 30, autoAlpha: 0, transformOrigin: "50% 0% -12px",
             duration: isPhone ? 0.55 : 0.75, ease: "back.out(1.7)", stagger: isPhone ? 0.02 : 0.03,
@@ -77,6 +77,7 @@
       });
     });
   }
+  if (!title || !window.SplitText) html.classList.remove("motion-pending");
   gsap.from([".hero-ribbon", ".hero .lead", ".hero-actions"], {
     autoAlpha: 0, y: 22, duration: 0.8, ease: "power3.out", stagger: 0.12, delay: 0.35,
     clearProps: "transform,opacity,visibility",

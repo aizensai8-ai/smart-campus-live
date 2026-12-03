@@ -17,9 +17,16 @@
   <meta charset="utf-8">
   <meta name="viewport" content="width=device-width, initial-scale=1">
   <title>{{ site_name }}</title>
-  <link rel="stylesheet" href="{{ url_for('static', path='style.css') }}?v=20261203y">
-  <link rel="stylesheet" href="{{ url_for('static', path='theme.css') }}?v=20261203y">
-  <link rel="stylesheet" href="{{ url_for('static', path='showcase.css') }}?v=20261203y">
+  <script>
+    // Hide the hero for a moment so the intro animation starts clean (no flicker). Never longer than 3 s.
+    if (!window.matchMedia("(prefers-reduced-motion: reduce)").matches) {
+      document.documentElement.classList.add("motion-pending");
+      setTimeout(function () { document.documentElement.classList.remove("motion-pending"); }, 3000);
+    }
+  </script>
+  <link rel="stylesheet" href="{{ url_for('static', path='style.css') }}?v=20261203z">
+  <link rel="stylesheet" href="{{ url_for('static', path='theme.css') }}?v=20261203z">
+  <link rel="stylesheet" href="{{ url_for('static', path='showcase.css') }}?v=20261203z">
   <link rel="stylesheet" href="{{ url_for('static', path='vendor/lenis.css') }}?v=1.3.27">
 </head>
 <body class="{{ 'is-private' if privacy_mode else '' }}{{ ' is-ghost' if ghost_view else '' }}">
@@ -87,7 +94,7 @@
         </div>
       </div>
       <figure class="hero-map">
-        <div class="map-head"><span class="map-title">{{ "Hospital" if is_hosp else "Campus" }} right now</span><span class="map-live"><i></i>Live</span></div>
+        <div class="map-head"><span class="map-title">{{ "Hospital" if is_hosp else "Campus" }} right now</span><span class="map-hint">Tap a stop to see it live</span><span class="map-live"><i></i>Live</span></div>
         <svg id="campus-map" viewBox="0 0 520 400" role="img" aria-label="Live map: each stop glows with how busy it is"></svg>
         <figcaption class="map-legend"><span><i class="lg lg-low"></i>Calm</span><span><i class="lg lg-medium"></i>Getting busy</span><span><i class="lg lg-high"></i>Crowded</span><span><i class="lg lg-plain"></i>No camera</span></figcaption>
       </figure>
@@ -360,10 +367,18 @@
   </main>
 
   <footer>
-    <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true">
-      <path d="M12 22s8-4 8-10V5l-8-3-8 3v7c0 6 8 10 8 10z"></path><polyline points="9 12 11 14 15 10"></polyline>
-    </svg>
-    <span>Privacy Proof &mdash; <span id="proof-policy">No photos or faces are ever saved, by design.</span> &middot; Sent to cloud: <b id="proof-cloud">0 B</b></span>
+    <div class="footer-inner">
+      <p class="footer-big">Know before <em class="hl">you go.</em></p>
+      <div class="footer-row">
+        <span class="footer-proof">
+          <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true">
+            <path d="M12 22s8-4 8-10V5l-8-3-8 3v7c0 6 8 10 8 10z"></path><polyline points="9 12 11 14 15 10"></polyline>
+          </svg>
+          <span>Privacy Proof &mdash; <span id="proof-policy">No photos or faces are ever saved, by design.</span> &middot; Sent to cloud: <b id="proof-cloud">0 B</b></span>
+        </span>
+        <span class="footer-meta">{{ site_name }} &middot; runs on one laptop &middot; works offline</span>
+      </div>
+    </div>
   </footer>
 
   <!-- Centered Voice Orb overlay -->
@@ -1449,11 +1464,11 @@
       });
     }
   </script>
-  <script src="{{ url_for('static', path='map.js') }}?v=20261203y" defer></script>
+  <script src="{{ url_for('static', path='map.js') }}?v=20261203z" defer></script>
   <script src="{{ url_for('static', path='vendor/gsap.min.js') }}?v=3.15.1" defer></script>
   <script src="{{ url_for('static', path='vendor/ScrollTrigger.min.js') }}?v=3.15.1" defer></script>
   <script src="{{ url_for('static', path='vendor/SplitText.min.js') }}?v=3.15.1" defer></script>
   <script src="{{ url_for('static', path='vendor/lenis.min.js') }}?v=1.3.27" defer></script>
-  <script src="{{ url_for('static', path='motion.js') }}?v=20261203y" defer></script>
+  <script src="{{ url_for('static', path='motion.js') }}?v=20261203z2" defer></script>
 </body>
 </html>

@@ -57,8 +57,29 @@
     name.textContent = stop.name;
     const sub = el("text", { x: left ? -20 : 20, y: 15, class: "stop-sub", "text-anchor": left ? "end" : "start" }, g);
     sub.textContent = stop.camera ? "Connecting…" : "No camera";
+    if (stop.camera) {
+      g.classList.add("is-link");
+      g.setAttribute("tabindex", "0");
+      g.setAttribute("role", "button");
+      g.setAttribute("aria-label", `Show the live ${stop.name} camera`);
+      const open = () => showCard(stop.id);
+      g.addEventListener("click", open);
+      g.addEventListener("keydown", (e) => { if (e.key === "Enter" || e.key === " ") { e.preventDefault(); open(); } });
+    }
     return { stop, g, sub };
   });
+
+  function showCard(id) {
+    const card = document.querySelector(`.card[data-zone="${CSS.escape(id)}"]`);
+    if (!card) return;
+    const reduce = window.matchMedia("(prefers-reduced-motion: reduce)").matches;
+    if (window.smartCampus && window.smartCampus.goTo) window.smartCampus.goTo(card, { offset: -110 });
+    else card.scrollIntoView({ behavior: reduce ? "auto" : "smooth", block: "center" });
+    card.classList.remove("is-spotlight");
+    void card.offsetWidth;
+    card.classList.add("is-spotlight");
+    setTimeout(() => card.classList.remove("is-spotlight"), 2200);
+  }
 
   const LABEL = { low: "Calm", medium: "Getting busy", high: "Crowded", offline: "Camera offline" };
 
