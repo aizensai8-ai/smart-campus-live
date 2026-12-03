@@ -65,6 +65,9 @@ SETTINGS.setdefault("privacy_mode", True)
 ONLINE_MODE = SETTINGS.get("online_mode", False) is True
 if not ONLINE_MODE:
     SETTINGS["privacy_mode"] = True
+# Live crowd counting (cameras + YOLO + crowd history) can be PARKED with "live_crowd": false in settings.json:
+# the cameras are not even opened, and the page shows only Bella (text + voice). Set it to true to bring it back.
+LIVE_CROWD = SETTINGS.get("live_crowd", True) is not False
 history.use_file(BASE_DIR / SETTINGS.get("history_file", "crowd_history.db"))
 notices.use_file(BASE_DIR / (f"notices_{THEME}.json" if THEME else "notices_campus.json"))
 
@@ -85,20 +88,24 @@ server = None                            # the web server itself (set at the bot
 async def lifespan(app):
     global recorder
     # When the website starts: start one AI worker per place, plus the history recorder
-    for zone_settings in SETTINGS["zones"]:
-        zone = Zone(zone_settings, SETTINGS)
-        zones[zone.id] = zone
-        zone.start()
     history.setup()                      # Make sure the history table exists before anyone asks for it
-    recorder = history.Recorder(zones, save_every_seconds=int(SETTINGS.get("history_save_seconds", 60)))
-    recorder.start()
+    if LIVE_CROWD:
+        for zone_settings in SETTINGS["zones"]:
+            zone = Zone(zone_settings, SETTINGS)
+            zones[zone.id] = zone
+            zone.start()
+        recorder = history.Recorder(zones, save_every_seconds=int(SETTINGS.get("history_save_seconds", 60)))
+        recorder.start()
+    else:
+        print('[Live] Live crowd counting is PARKED (settings.json "live_crowd": false): cameras stay off.')
     rag.rebuild(SETTINGS)                # Read the college documents in the background
     ask.warm_up(SETTINGS)                # Load the laptop AI now, so the first question is fast
     voice.preload(SETTINGS.get("voice_model", "small"))
     kokoro_tts.preload()
     yield
     # When the website stops: stop the workers and release the cameras
-    recorder.stop()
+    if recorder:
+        recorder.stop()
     for zone in zones.values():
         zone.stop()
 
@@ -160,6 +167,7 @@ async def dashboard(request: Request):
         "zones": [zone.status() for zone in view_zones.values()],
         "privacy_mode": bool(SETTINGS.get("privacy_mode", True)),
         "online_mode": ONLINE_MODE,
+        "live": LIVE_CROWD,
         "ghost_view": bool(SETTINGS.get("ghost_view", False)) if is_local else True,
         "notices": notices.list_notices(),
         "is_local": is_local,

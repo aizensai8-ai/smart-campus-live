@@ -273,3 +273,9 @@ html.motion-on .stat, html.motion-on .panel-card { animation: none; }
 
 /* Online mode parked: the privacy badge is a label, not a switch */
 .privacy-switch.is-locked { cursor: default; }
+
+/* Live crowd PARKED ("live_crowd": false): everything about cameras and crowd counts is hidden, not removed */
+.live-parked .live-only { display: none !important; }
+.live-parked .hero { grid-template-columns: minmax(0, 1fr); min-height: min(calc(100vh - 80px), 560px); }
+.live-parked .hero-copy { max-width: 820px; }
+.live-parked .display-title { max-width: none; }

@@ -13,6 +13,18 @@
   'Is the Library busy right now?',
   'Tell me when Library is quiet'
 ] %}
+{% if not live %}{# Live crowd PARKED: only questions Bella answers from the documents #}
+{% set quick_chips = [
+  'What are the OPD timings?',
+  'Where is the pharmacy?'
+] if is_hosp else [
+  'How much attendance do I need to write exams?',
+  'Is there a college bus from KGF?',
+  'Is there a hostel for girls?',
+  'Who is the head of training and placements?'
+] %}
+{% set ask_example = quick_chips[0] %}
+{% endif %}
 <head>
   <meta charset="utf-8">
   <meta name="viewport" content="width=device-width, initial-scale=1">
@@ -25,11 +37,11 @@
     }
   </script>
   <link rel="stylesheet" href="{{ url_for('static', path='style.css') }}?v=20261203z">
-  <link rel="stylesheet" href="{{ url_for('static', path='theme.css') }}?v=20261203f1">
+  <link rel="stylesheet" href="{{ url_for('static', path='theme.css') }}?v=20261203f3">
   <link rel="stylesheet" href="{{ url_for('static', path='showcase.css') }}?v=20261203z">
   <link rel="stylesheet" href="{{ url_for('static', path='vendor/lenis.css') }}?v=1.3.27">
 </head>
-<body class="{{ 'is-private' if privacy_mode else '' }}{{ ' is-ghost' if ghost_view else '' }}">
+<body class="{{ 'is-private' if privacy_mode else '' }}{{ ' is-ghost' if ghost_view else '' }}{{ ' live-parked' if not live else '' }}">
   <div class="ambient-bg" aria-hidden="true">
     <span class="blob blob-1"></span>
     <span class="blob blob-2"></span>
@@ -53,7 +65,7 @@
           </svg>
           <span id="privacy-label">{{ "Privacy: ON" if privacy_mode else "Online: Gemini" }}</span>
         </button>
-        <button type="button" id="ghost-switch" class="privacy-switch" data-on="{{ 'true' if ghost_view else 'false' }}"
+        <button type="button" id="ghost-switch" class="privacy-switch live-only" data-on="{{ 'true' if ghost_view else 'false' }}"
                 title="Zero-pixel Ghost View shows only green silhouettes (works only on this laptop)">
           <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true">
             <path d="M12 22s8-4 8-10V5l-8-3-8 3v7c0 6 8 10 8 10z"></path>
@@ -80,21 +92,25 @@
     <section class="hero" aria-label="About this dashboard">
       <div class="hero-copy">
         <div class="hero-ribbon">
-          <div class="hero-eyebrow"><span class="hero-eyebrow-dot"></span>Live {{ "Hospital" if is_hosp else "Campus" }} Observatory &middot; Edge Privacy Active</div>
-          <div class="hero-pulse-pill" id="campus-pulse-pill" data-level="low">
+          <div class="hero-eyebrow"><span class="hero-eyebrow-dot"></span>{% if live %}Live {{ "Hospital" if is_hosp else "Campus" }} Observatory{% else %}{{ "Hospital" if is_hosp else "Campus" }} help desk &middot; offline AI{% endif %} &middot; Edge Privacy Active</div>
+          <div class="hero-pulse-pill live-only" id="campus-pulse-pill" data-level="low">
             <span class="pulse-dot"></span>
             <span id="campus-pulse-text">Monitoring live sensors&hellip;</span>
           </div>
         </div>
         {% set tw = (tagline or '').split() %}
         <h1 class="display-title">{{ tw[:-1]|join(' ') }} <em class="hl">{{ tw[-1] if tw else '' }}.</em></h1>
+        {% if live %}
         <p class="lead">Live crowd numbers from cameras that count people on this laptop, and {{ assistant_name }}, who answers only from {{ "hospital" if is_hosp else "college" }} documents and shows the document and page for every answer.</p>
+        {% else %}
+        <p class="lead">Ask {{ assistant_name }} anything about the {{ "hospital" if is_hosp else "college" }}, by typing or by voice. Answers come only from official {{ "hospital" if is_hosp else "college" }} documents, with the document and page shown for every answer, and everything runs on this laptop.</p>
+        {% endif %}
         <div class="hero-actions">
           <a class="cta cta-primary" href="#ask">Ask {{ assistant_name }} &rarr;</a>
-          <a class="cta cta-ghost" href="#places">See live places</a>
+          <a class="cta cta-ghost live-only" href="#places">See live places</a>
         </div>
       </div>
-      <figure class="hero-map">
+      <figure class="hero-map live-only">
         <div class="map-head"><span class="map-title">{{ "Hospital" if is_hosp else "Campus" }} right now</span><span class="map-hint">Tap a stop to see it live</span><span class="map-live"><i></i>Live</span></div>
         <svg id="campus-map" viewBox="0 0 520 400" role="img" aria-label="Live map: each stop glows with how busy it is"></svg>
         <figcaption class="map-legend"><span><i class="lg lg-low"></i>Calm</span><span><i class="lg lg-medium"></i>Getting busy</span><span><i class="lg lg-high"></i>Crowded</span><span><i class="lg lg-plain"></i>No camera</span></figcaption>
@@ -120,8 +136,8 @@
     </div>
 
     <!-- Top 4-column Bento KPI strip -->
-    <p class="section-tag"><span class="stop-dot">1</span>Live numbers</p>
-    <section class="summary">
+    <p class="section-tag live-only"><span class="stop-dot">1</span>Live numbers</p>
+    <section class="summary live-only">
       <div class="stat">
         <div class="stat-top">
           <span class="stat-label">People right now</span>
@@ -175,11 +191,11 @@
 
     <!-- Red warning strip & Smart Wait alerts -->
     <div class="alert hidden" id="alert"></div>
-    <div class="wait-banner hidden" id="smart-wait-banner"></div>
-    <div class="wait-bar hidden" id="smart-wait-list"></div>
+    <div class="wait-banner hidden live-only" id="smart-wait-banner"></div>
+    <div class="wait-bar hidden live-only" id="smart-wait-list"></div>
 
     <!-- Command Row: Ask Bella AI Console + Live Staff Dispatch side-by-side -->
-    <p class="section-tag"><span class="stop-dot">2</span>Ask {{ assistant_name }}</p>
+    <p class="section-tag"><span class="stop-dot">{{ '2' if live else '1' }}</span>Ask {{ assistant_name }}</p>
     <div class="command-row">
       <section class="ask panel-card" id="ask">
         <div class="panel-head">
@@ -202,7 +218,7 @@
           <button type="submit" id="ask-button">Ask</button>
         </form>
         <div class="quick-prompts">
-          <button type="button" class="quick-chip quick-chip-plan"
+          <button type="button" class="quick-chip quick-chip-plan live-only"
                   data-quick-prompt="{{ 'Plan my visit: register, consult OPD doctor, get pharmacy medicine' if is_hosp else 'Plan my visit: pay fees, return a library book, get lunch' }}">Plan my visit</button>
           {% for qtext in quick_chips %}
           <button type="button" class="quick-chip" data-quick-prompt="{{ qtext }}">{{ qtext }}</button>
@@ -289,7 +305,7 @@
     </section>
 
     <!-- Equal 2-column Spatial Zone Grid -->
-    <div class="places-band" id="places">
+    <div class="places-band live-only" id="places">
     <p class="section-tag"><span class="stop-dot">3</span>Live places</p>
     <section class="grid">
       {% for z in zones %}
@@ -344,11 +360,11 @@
 
     <!-- The privacy story: pinned and scrolled sideways on laptops, stacked on phones -->
     <section class="story" id="how" aria-label="How it stays private">
-      <p class="section-tag"><span class="stop-dot">4</span>How it stays private</p>
+      <p class="section-tag"><span class="stop-dot">{{ '4' if live else '2' }}</span>How it stays private</p>
       <h2 class="story-title">Private by design. <em class="hl">Useful</em> by default.</h2>
       <div class="story-pin">
         <div class="story-track">
-          <article class="story-card">
+          <article class="story-card live-only">
             <span class="story-num">01</span>
             <svg class="story-icon" viewBox="0 0 64 64" aria-hidden="true"><rect x="6" y="16" width="38" height="32" rx="6"/><path d="M44 28l14-8v24l-14-8"/><circle cx="25" cy="32" r="8"/><path d="M10 54L54 10"/></svg>
             <h3>The camera counts.<br>It never records.</h3>
@@ -360,7 +376,7 @@
             <h3>{{ assistant_name }} reads only<br>{{ "hospital" if is_hosp else "college" }} documents.</h3>
             <p>Answers come from the uploaded PDFs, with the document and page shown under every answer. If it is not in the documents, {{ assistant_name }} says so instead of guessing.</p>
           </article>
-          <article class="story-card">
+          <article class="story-card live-only">
             <span class="story-num">03</span>
             <svg class="story-icon" viewBox="0 0 64 64" aria-hidden="true"><rect x="18" y="4" width="28" height="56" rx="6"/><path d="M28 52h8"/><path d="M25 30l5 5 10-11"/></svg>
             <h3>You know<br>before you go.</h3>
@@ -370,7 +386,7 @@
             <span class="story-num">04</span>
             <p class="proof-big">0&nbsp;B</p>
             <h3>Sent to the cloud<br>in Privacy mode.</h3>
-            <p>The live counter at the bottom of this page proves it. Online mode is a switch on this laptop only.</p>
+            <p>The live counter at the bottom of this page proves it. {{ "Online mode is a switch on this laptop only." if online_mode else "Online mode is switched off: everything stays on this laptop." }}</p>
           </article>
         </div>
       </div>
