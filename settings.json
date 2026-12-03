@@ -13,6 +13,7 @@
   "ghost_view": false,
   "port": 8000,
   "esp32_port": "COM3",
+  "buzzer_volume": 1,
   "privacy_mode": true,
   "local_model": "qwen3.5:0.8b",
   "ollama_url": "http://127.0.0.1:11434",

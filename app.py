@@ -451,7 +451,8 @@ def speak_answer(request: SpeakRequest):
 def trigger_alert(request: Request):
     if not _is_local_request(request):
         raise HTTPException(status_code=403, detail="The ESP32 alert can only be triggered on the laptop itself")
-    sent = esp32_alert.trigger_smart_wait_alert(port=SETTINGS.get("esp32_port") or esp32_alert.DEFAULT_PORT)
+    sent = esp32_alert.trigger_smart_wait_alert(port=SETTINGS.get("esp32_port") or esp32_alert.DEFAULT_PORT,
+                                                volume=SETTINGS.get("buzzer_volume", esp32_alert.DEFAULT_VOLUME))
     return {"status": "ok" if sent else "esp32_not_connected"}
 
 
