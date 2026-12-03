@@ -20,6 +20,7 @@ import urllib.request
 from pathlib import Path
 
 import history
+import latest_facts
 import floor_map
 import notices
 import planner
@@ -343,6 +344,8 @@ def _build_prompt(question, zones, settings, campus_info, detected_watch=None, n
     if is_local:
         # Not a crowd question: leave the crowd box out completely, or the small AI comments on it ("no one is here")
         crowd_block = f"\nLIVE CROWD NUMBERS (right now):\n{crowd_text}\n" if include_crowd else ""
+        latest_rule = (f"\n   A fact marked ({latest_facts.DOC_NAME}, ...) is the newest: if it disagrees with another "
+                       f"passage, use it." if f"({latest_facts.DOC_NAME}, " in campus_info else "")
         return f"""You are {assistant_name}, the help desk for {site_name}.
 
 QUESTION TO ANSWER: {question}
@@ -353,7 +356,7 @@ FACTS & NOTICES:
 {campus_info}
 
 RULES (follow strictly):
-1. Answer ONLY using the {"LIVE CROWD NUMBERS and " if include_crowd else ""}FACTS & NOTICES above. Facts are numbered passages from college documents.
+1. Answer ONLY using the {"LIVE CROWD NUMBERS and " if include_crowd else ""}FACTS & NOTICES above. Facts are numbered passages from college documents.{latest_rule}
 2. If the answer is NOT in the facts above, say exactly: "I could not find this in the college documents. Please ask the {desk}."
 3. NEVER guess, invent, or say "check online" or "visit the website". Copy numbers and times exactly; never add any that are not in the facts.
 4. For medical emergencies, tell them to go to Emergency or call 108 / 112 immediately.
@@ -365,6 +368,8 @@ Question: {question}
 Answer:"""
 
     # Online mode (Gemini) retains full context
+    latest_rule = (f" Facts marked ({latest_facts.DOC_NAME}, ...) are the newest and override other Facts."
+                   if f"({latest_facts.DOC_NAME}, " in campus_info else "")
     context_block = f"Live crowd right now ({time.strftime('%A %I:%M %p')}):\n{crowd_text}\n\nFacts:\n{campus_info}\n\n{notices_block}"
     return f"""You are {assistant_name}, the help desk for {site_name}.
 
@@ -372,7 +377,7 @@ Answer:"""
 
 Rules (follow strictly):
 1. Answer ONLY from Live crowd, Today's live staff notices, and Facts above (numbered passages from college documents). If the answer is missing, say exactly: "I could not find this in the college documents. Please ask the {desk}." Never guess or say "check online".
-2. Permanent notices override Facts. Temporary notices apply only to that day.
+2. Permanent notices override Facts. Temporary notices apply only to that day.{latest_rule}
 3. For medical emergencies, tell them to go to Emergency or call 108 / 112 immediately.
 {alert_rule}
 4. Reply in 1 or 2 short, direct sentences.
@@ -778,6 +783,92 @@ def _not_found_answer(question, settings):
             "not_found": True}
 
 
+# ---------- Latest facts (typed by staff on the Admin page) ----------
+# Words that only say "now / latest / the name of": a question made of these plus the fact's own words is fully
+# answered by the fact ("Who is the CURRENT principal?" -> the Principal fact)
+FACT_FILLER = {"current", "currently", "present", "presently", "now", "today", "latest", "new", "newest", "recent",
+               "recently", "updated", "update", "still", "actually", "name", "institute", "total", "number",
+               "right", "give", "show", "list", "all", "our"}
+
+
+def _fact_question_words(question):
+    """The question's real words, with student wording put in official words first ("head of the college" ->
+    "Principal", the same list the document search uses), minus the "now / latest" filler words."""
+    text, official = question or "", []
+    for pattern, words in rag._STUDENT_WORDS:
+        if pattern.search(text):
+            text = pattern.sub(" ", text)
+            official.append(words)
+    return set(rag._words(text + " " + " ".join(official))) - FACT_FILLER
+
+
+PERSON_RE = re.compile(r"\b(?:Dr|Prof|Mr|Mrs|Ms|Smt|Sri|Shri)\b\.?\s+[A-Z]")
+
+
+def _fact_reply(hit, extra=""):
+    cite = {"label": f"Latest update · {hit['section']} · updated {latest_facts.nice_date(hit['updated'])}",
+            "latest": True, "snippet": hit["fact_text"][:280]}
+    return {"answer": (_ended(hit["fact_text"]) + extra) if extra else hit["fact_text"], "source": "latest",
+            "citations": [cite]}
+
+
+def _latest_fact_answer(question, hits, settings):
+    """Staff "latest facts" are answered word for word, never by the AI, so an old document can't replace them:
+    1. The fact covers every real word of the question -> the fact is the answer. When two facts cover it
+       ("Principal" and "Office holders" both name the principal), the one whose TOPIC the question names wins.
+    2. The question names the topic of a fact that names a PERSON ("principal"), but asks more ("...and his
+       qualification?") -> the fact, plus "ask the front office" for the rest. The old pages describe the
+       previous office holder: given both, the small AI put the new name next to the old principal's degrees.
+    Anything else ("What is the principal's email?" with no person-fact topic named... or a timings fact asked
+    about Sundays) goes the normal way, with the fact shown to the AI first and marked as the newest."""
+    q_words = _fact_question_words(question)
+    if not q_words:
+        return None
+    latest = [h for h in hits if h.get("latest")]
+    covering = [h for h in latest if q_words <= set(rag._words(h["text"]))]
+    if covering:
+        return _fact_reply(max(covering, key=lambda h: (set(rag._words(h["section"])) <= q_words, h["score"])))
+    for hit in latest:
+        if set(rag._words(hit["section"])) <= q_words and PERSON_RE.search(hit["fact_text"]):
+            return _fact_reply(hit, f" I don't have newer details than this, so for anything else please ask the "
+                                    f"{_desk(settings)}.")
+    return None
+
+
+ANNOUNCE_RE = re.compile(r"\b(announcements?|updates?|news|notices?|what'?s new|anything new)\b", re.I)
+ANNOUNCE_FILLER = {"new", "latest", "recent", "recently", "announcement", "update", "updated", "notice", "today",
+                   "week", "student", "staff", "important", "anything", "something", "everyone", "share",
+                   "show", "give", "list", "all", "current"}
+
+
+def _ended(text):
+    return text if text.endswith((".", "!", "?")) else text + "."
+
+
+def _announcements_answer(question):
+    """ "Any new announcements?" / "What's new?": today's staff notices plus the facts staff changed in the last
+    7 days, read straight from the lists (the small AI wrote one awkward sentence about a single notice).
+    A question about one topic ("any update on the bus timings?") is NOT this: it goes the normal way."""
+    if not ANNOUNCE_RE.search(question or "") or set(rag._words(question)) - ANNOUNCE_FILLER:
+        return None
+    posted = [n for n in notices.list_notices() if n.get("text", "").strip()]
+    changed = latest_facts.recent(7)
+    if not posted and not changed:
+        return {"answer": "There are no new announcements right now. Staff notices and updated facts show up "
+                          "here as soon as the office adds them.", "source": "latest", "citations": []}
+    parts = []
+    if posted:
+        parts.append("Staff notices today: " + " ".join(_ended(n["text"].strip()) for n in posted))
+    if changed:
+        parts.append("Recently updated: " + " ".join(
+            f"{f['topic']} (updated {latest_facts.nice_date(f['updated'])}): {_ended(f['text'])}" for f in changed))
+    cites = [{"label": "Staff notice, posted " + n.get("time", "today"), "notice": True, "snippet": n["text"][:280]}
+             for n in posted[:3]]
+    cites += [{"label": f"Latest update · {f['topic']} · updated {latest_facts.nice_date(f['updated'])}",
+               "latest": True, "snippet": f["text"][:280]} for f in changed[:3]]
+    return {"answer": " ".join(parts), "source": "latest", "citations": cites}
+
+
 # ---------- Kannada (Online mode only) ----------
 # The documents are English, so a Kannada question is first turned into English (Gemini, text only), searched the
 # normal way, and answered in Kannada with a hidden English copy. The English copy drives the citations, the number
@@ -851,7 +942,8 @@ def answer(question, zones, settings):
                    or (None if zones else _live_parked_answer(question, settings)))
     if live_answer:
         return live_answer
-    room_answer = _room_answer(question, settings) or _place_answer(question, settings)
+    room_answer = (_room_answer(question, settings) or _place_answer(question, settings)
+                   or _announcements_answer(question))
     if room_answer:
         return room_answer
 
@@ -906,6 +998,12 @@ def answer(question, zones, settings):
             meaning = understand_question(question, settings)
             if meaning:
                 found, hits = rag.search(question, settings, meaning=meaning)
+        latest = (found and not notice_first and not crowd_question and not asked_in_kannada
+                  and _latest_fact_answer(question, hits, settings))
+        if latest:
+            with _cache_lock:
+                _answer_cache[cache_key] = (time.monotonic() + ANSWER_CACHE_TTL_SECONDS, dict(latest))
+            return latest
         if notice_first and hits and hits[0]["score"] < NOTICE_DOC_MIN:
             hits = []   # a "today" question: the notice is the answer, weak document matches only confuse the small AI
 
@@ -919,8 +1017,15 @@ def answer(question, zones, settings):
                 _answer_cache[cache_key] = (time.monotonic() + ANSWER_CACHE_TTL_SECONDS, dict(out))
             return out
 
+        # A staff "latest fact" that matched always reaches the small AI, first (it may score a little below an old
+        # page, and the AI must see the newer one to prefer it). Only a fact that shares a real word with the
+        # question: "Any update on the exam timetable?" must not get the Principal fact.
+        q_fact_words = _fact_question_words(question)
+        newest = [h for h in hits if h.get("latest") and q_fact_words & set(rag._words(h["text"]))]
+        older = [h for h in hits if not h.get("latest")]
+        hits = newest + older
+        local_hits = newest + rag.best_hits(older)[:max(1, 3 - len(newest))]
         doc_facts = rag.facts_text(hits) if hits else "(no matching document passages)"
-        local_hits = rag.best_hits(hits)
         local_info = rag.facts_text(local_hits) if local_hits else ("" if notice_first else doc_facts)
         use_crowd = crowd_question or not hits
         online_prompt = _build_prompt(question, zones, settings, doc_facts, detected_watch, False, is_local=False,

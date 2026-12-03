@@ -26,6 +26,8 @@ import urllib.request
 from urllib.parse import quote as quote_url, urlencode
 from pathlib import Path
 
+import latest_facts
+
 BASE_DIR = Path(__file__).resolve().parent
 ALLOWED_TYPES = (".pdf", ".txt", ".md")
 MAX_UPLOAD_BYTES = 10_000_000
@@ -179,6 +181,12 @@ def _load_all(settings):
         chunks += part
         docs.append({"name": info.name, "title": part[0]["doc"] if part else info.stem, "pages": 1,
                      "chunks": len(part), "bytes": info.stat().st_size, "builtin": True})
+    facts = latest_facts.chunks()        # staff's newest facts (Admin page): always searched, always win
+    if facts:
+        chunks += facts
+        docs.append({"name": "latest_facts", "title": "Latest updates (typed on this Admin page)", "pages": 1,
+                     "chunks": len(facts), "bytes": sum(len(c["text"]) for c in facts), "builtin": True,
+                     "latest": True})
     cache_path = _pages_cache_file(settings)
     try:
         cache = json.loads(cache_path.read_text(encoding="utf-8")) if cache_path.exists() else {}
@@ -380,6 +388,7 @@ def status(settings):
 WHO_RE = re.compile(r"\s*who\b", re.I)
 WHO_NAME_BONUS = 0.08
 FAQ_BONUS = 0.05   # a plain-words FAQ answer (it names its real source page) wins when it matches about as well
+LATEST_BONUS = 0.08  # a staff "latest fact" beats an older document passage about the same thing
 # A person's name: a title before a capital letter, or a "Name of ..." label (forms like NAAC tables)
 # Also initials + surname ("S N CHANDRASHEKARA", "M S Sathish"), but not the college's own name "C Byregowda Institute"
 _NAME_MARK = re.compile(r"\b(?:Dr|Prof|Sri|Smt|Shri|Mr|Mrs|Ms)\b\.?\s*[A-Z]|\bName\b"
@@ -452,6 +461,8 @@ def _search_once(question, settings, k, topic_words=None):
             score += WHO_NAME_BONUS     # "Who is the principal?" wants the passage that NAMES the principal
         if _SOURCE_LINE.search(chunk["text"]):
             score += FAQ_BONUS
+        if chunk.get("latest"):
+            score += LATEST_BONUS
         combined.append((score, i))
     combined.sort(reverse=True)
 
@@ -502,6 +513,16 @@ def search(question, settings, k=4, meaning=""):
         c = chunks[i]
         hits.append({"score": round(score, 3), "doc": c["doc"], "file": c["file"], "page": c["page"],
                      "section": c["section"], "text": c["text"]})
+        if c.get("latest"):
+            hits[-1].update(latest=True, fact_text=c["fact_text"], updated=c["updated"])
+    # A staff "latest fact" close to the best match is always kept, even 5th or later: it is the newest information,
+    # and older pages about the same thing must not push it out
+    for score, i in ranked[len(hits):]:
+        c = chunks[i]
+        if c.get("latest") and score >= top * 0.75:
+            hits.append({"score": round(score, 3), "doc": c["doc"], "file": c["file"], "page": c["page"],
+                         "section": c["section"], "text": c["text"], "latest": True, "fact_text": c["fact_text"],
+                         "updated": c["updated"]})
     return True, hits
 
 
@@ -563,6 +584,8 @@ def citations(hits, answer_text):
         quote = best_quote(h["text"], answer_text)
         item = {"doc": h["doc"], "page": h["page"], "section": h["section"].title() if not h["page"] else "",
                 "label": cite_label(h), "snippet": " ".join(h["text"].split())[:280], "quote": quote, "match": overlap}
+        if h.get("latest"):
+            item.update(latest=True, label=f"Latest update · {h['section']} · updated {latest_facts.nice_date(h['updated'])}")
         if h.get("file"):
             # Opens our "cited passage" page: the exact lines highlighted on that page, plus the original document
             item["url"] = "/cite?" + urlencode({"file": h["file"], "page": h["page"] or 1, "q": quote[:300]}, quote_via=quote_url)

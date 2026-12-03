@@ -1,0 +1,147 @@
+"""
+Checks for "Latest facts" (staff type the newest facts on the Admin page; Bella answers with them word for word).
+Uses a temporary facts file and notices file: the real ones are never touched. Never touches .env, cameras or Ollama.
+"""
+
+from datetime import date
+import json
+from pathlib import Path
+import sys
+import tempfile
+import time
+
+import dotenv
+
+dotenv.load_dotenv = lambda *args, **kwargs: False
+
+from fastapi.testclient import TestClient
+
+_saved_argv = sys.argv[1:]
+sys.argv = sys.argv[:1]
+try:
+    import app
+finally:
+    sys.argv = [sys.argv[0]] + _saved_argv
+import ask
+import latest_facts
+import notices
+import rag
+
+
+def must_fail(call, word):
+    try:
+        call()
+    except ValueError as error:
+        assert word in str(error), (word, error)
+    else:
+        raise AssertionError(f"mistake not caught: {word}")
+
+
+def fact_hit(fact, score):
+    """A search result for a fact, the way rag.search returns it."""
+    c = next(c for c in latest_facts.chunks() if c["section"] == fact["topic"])
+    return {"score": score, "doc": c["doc"], "file": None, "page": None, "section": c["section"], "text": c["text"],
+            "latest": True, "fact_text": c["fact_text"], "updated": c["updated"]}
+
+
+def main():
+    start = time.time()
+    tmp = Path(tempfile.mkdtemp())
+    saved = (latest_facts.FACTS_FILE, notices.NOTICE_FILE, rag.rebuild)
+    settings = dict(app.SETTINGS)
+    try:
+        latest_facts.use_file(tmp / "facts.json")
+        notices.use_file(tmp / "notices.json")
+
+        # 1. The store: clean text, today's date, plain messages for mistakes
+        assert latest_facts.list_facts() == []
+        principal = latest_facts.add_fact("  Principal ", "The principal of CBIT Kolar is Dr. Test Person.")
+        assert principal["topic"] == "Principal" and principal["updated"] == date.today().isoformat()
+        members = latest_facts.add_fact("Members", "CBIT Kolar has 950 students and 90 staff (55 teaching, 35 non-teaching).")
+        holders = latest_facts.add_fact("Office holders", "Principal Dr. Test Person, Placement Officer Ms. Test Placement.")
+        must_fail(lambda: latest_facts.add_fact("", "text"), "topic")
+        must_fail(lambda: latest_facts.add_fact("Fees", "   "), "topic")
+        must_fail(lambda: latest_facts.add_fact("principal", "again"), "already")
+        must_fail(lambda: latest_facts.update_fact(members["id"], "Principal", "x"), "already")
+        assert latest_facts.update_fact("no-such-id", "A", "B") is None
+        assert latest_facts.nice_date("2026-12-04") == "4 Dec 2026" and latest_facts.nice_date("bad") == "date unknown"
+        items = json.loads(latest_facts.FACTS_FILE.read_text(encoding="utf-8"))
+        items.append({"id": "old", "topic": "Old fee", "text": "The old fee was 1 rupee.", "updated": "2020-01-01"})
+        latest_facts.FACTS_FILE.write_text(json.dumps(items), encoding="utf-8")
+        assert [f["topic"] for f in latest_facts.recent(7)] and "Old fee" not in [f["topic"] for f in latest_facts.recent(7)]
+        assert latest_facts.list_facts()[-1]["topic"] == "Old fee"                # newest first
+        assert latest_facts.delete_fact("old") and not latest_facts.delete_fact("old")
+
+        # 2. Bella's search reads the facts as passages from "Latest update"
+        chunks, docs = rag._load_all(settings)
+        assert sum(1 for c in chunks if c.get("latest")) == 3, docs
+        assert any(d.get("latest") and d["chunks"] == 3 for d in docs)
+
+        # 3. Direct answers, word for word (no AI): the fact must cover the question
+        old_page = {"score": 0.8, "doc": "CBIT Principal (web page)", "file": "x.md", "page": 1, "section": "",
+                    "text": "CBIT Principal: Dr. Old Name, BE, M.Tech, PhD"}
+        hits = [old_page, fact_hit(holders, 0.75), fact_hit(principal, 0.7), fact_hit(members, 0.6)]
+        expect = {"Who is the current principal?": principal["text"], "Who is the head of the college?": principal["text"],
+                  "Who is the boss here?": principal["text"], "How many members are there?": members["text"],
+                  "How many teaching staff are there?": members["text"],
+                  "Who is the placement officer?": holders["text"], "Who are the current office holders?": holders["text"]}
+        for question, text in expect.items():
+            out = ask._latest_fact_answer(question, hits, settings)
+            assert out and out["answer"] == text and out["source"] == "latest", (question, out)
+            assert out["citations"][0]["latest"] and "updated " in out["citations"][0]["label"], out
+        # Asks more than the fact says, about a role whose holder changed: the fact + "ask the front office", never
+        # the old page (the small AI put the new name next to the old principal's degrees)
+        out = ask._latest_fact_answer("Who is the principal and what is his qualification?", hits, settings)
+        assert out["answer"].startswith(principal["text"]) and "front office" in out["answer"], out
+        for question in ("What are the library timings?", "What is the attendance rule?", "Who is the CSE HOD?"):
+            assert ask._latest_fact_answer(question, hits, settings) is None, question
+        assert ask._latest_fact_answer("Who is the principal?", [old_page], settings) is None   # no fact: normal way
+
+        # 4. "Any new announcements?": today's notices + facts changed in the last 7 days
+        notices.add_notice("Bus 2 leaves at 4:30 PM today")
+        out = ask.answer("Are there any new announcements?", {}, settings)
+        assert out["source"] == "latest" and "Staff notices today: Bus 2 leaves at 4:30 PM today." in out["answer"], out
+        assert "Recently updated: " in out["answer"] and "Members (updated " in out["answer"], out
+        assert ask._announcements_answer("What's new?")
+        for question in ("Any update on the exam timetable?", "Is there any notice about the bus?", "What are the library timings?"):
+            assert ask._announcements_answer(question) is None, question
+        for f in latest_facts.list_facts():
+            latest_facts.delete_fact(f["id"])
+        notices.delete_notice(notices.list_notices()[0]["id"])
+        assert ask._announcements_answer("Any updates?")["answer"].startswith("There are no new announcements right now")
+
+        # 5. The Admin API: laptop only; every change re-reads Bella's search and forgets cached answers
+        rebuilt = []
+        rag.rebuild = lambda s, wait=False: rebuilt.append(wait)
+        laptop = TestClient(app.app, base_url="http://localhost:8000", client=("127.0.0.1", 1))
+        phone = TestClient(app.app, base_url="http://localhost:8000", client=("192.168.1.55", 1))
+        assert phone.get("/api/facts").status_code == 403
+        assert phone.post("/api/facts", json={"topic": "Principal", "text": "Dr. Fake"}).status_code == 403
+        assert latest_facts.list_facts() == []
+        ask._answer_cache["x"] = (time.monotonic() + 60, {})
+        res = laptop.post("/api/facts", json={"topic": "Principal", "text": "The principal is Dr. Test Person."})
+        assert res.status_code == 200 and res.json()["facts"][0]["updated_label"] == latest_facts.nice_date(date.today().isoformat())
+        assert rebuilt == [True] and not ask._answer_cache
+        fact_id = res.json()["facts"][0]["id"]
+        assert laptop.post("/api/facts", json={"topic": "principal", "text": "again"}).status_code == 400
+        assert laptop.post("/api/facts", json={"topic": "", "text": "x"}).status_code == 400
+        assert phone.put(f"/api/facts/{fact_id}", json={"topic": "Principal", "text": "Dr. Fake"}).status_code == 403
+        assert phone.delete(f"/api/facts/{fact_id}").status_code == 403
+        res = laptop.put(f"/api/facts/{fact_id}", json={"topic": "Principal", "text": "The principal is Dr. New Person."})
+        assert res.status_code == 200 and res.json()["facts"][0]["text"] == "The principal is Dr. New Person."
+        assert laptop.put("/api/facts/nope", json={"topic": "A", "text": "B"}).status_code == 404
+        assert laptop.delete(f"/api/facts/{fact_id}").json() == {"facts": []}
+        assert laptop.delete(f"/api/facts/{fact_id}").status_code == 404
+        assert rebuilt == [True, True, True]
+        page = laptop.get("/admin").text
+        assert 'id="fact-form"' in page and "Latest facts" in page
+    finally:
+        latest_facts.use_file(saved[0])
+        notices.use_file(saved[1])
+        rag.rebuild = saved[2]
+        ask.clear_answer_cache()
+    print(f"LATEST_FACTS_TESTS_PASSED in {time.time() - start:.2f}s")
+
+
+if __name__ == "__main__":
+    main()

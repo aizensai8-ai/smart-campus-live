@@ -58,6 +58,7 @@ import floor_map                        # noqa: E402
 import insights                         # noqa: E402
 import history                          # noqa: E402
 import kokoro_tts                       # noqa: E402
+import latest_facts                     # noqa: E402
 import notices                          # noqa: E402
 import planner                          # noqa: E402
 import rag                              # noqa: E402
@@ -83,6 +84,7 @@ if not ONLINE_MODE:
 LIVE_CROWD = SETTINGS.get("live_crowd", True) is not False
 history.use_file(BASE_DIR / SETTINGS.get("history_file", "crowd_history.db"))
 notices.use_file(BASE_DIR / (f"notices_{THEME}.json" if THEME else "notices_campus.json"))
+latest_facts.use_file(BASE_DIR / (f"latest_facts_{THEME}.json" if THEME else "latest_facts_campus.json"))
 
 # Private details (camera logins, later the Gemini key) live in the .env file, which never goes to GitHub.
 # In settings.json, write them as ${NAME} and they get filled in here.
@@ -374,6 +376,53 @@ def remove_document(name: str, request: Request):
         raise HTTPException(status_code=404, detail="Document not found")
     ask.clear_answer_cache()
     return rag.status(SETTINGS)
+
+
+class FactRequest(BaseModel):
+    topic: str
+    text: str
+
+
+def _facts_changed():
+    """A fact was added, edited or removed: read it into Bella's search now, and forget old cached answers."""
+    rag.rebuild(SETTINGS, wait=True)
+    ask.clear_answer_cache()
+    return {"facts": [dict(f, updated_label=latest_facts.nice_date(f.get("updated"))) for f in latest_facts.list_facts()]}
+
+
+@app.get("/api/facts")
+def get_facts(request: Request):
+    _laptop_only(request, "Latest facts")
+    return {"facts": [dict(f, updated_label=latest_facts.nice_date(f.get("updated"))) for f in latest_facts.list_facts()]}
+
+
+@app.post("/api/facts")
+def add_fact(item: FactRequest, request: Request):
+    _laptop_only(request, "Latest facts")
+    try:
+        latest_facts.add_fact(item.topic, item.text)
+    except ValueError as error:
+        raise HTTPException(status_code=400, detail=str(error))
+    return _facts_changed()
+
+
+@app.put("/api/facts/{fact_id}")
+def edit_fact(fact_id: str, item: FactRequest, request: Request):
+    _laptop_only(request, "Latest facts")
+    try:
+        if not latest_facts.update_fact(fact_id, item.topic, item.text):
+            raise HTTPException(status_code=404, detail="Fact not found")
+    except ValueError as error:
+        raise HTTPException(status_code=400, detail=str(error))
+    return _facts_changed()
+
+
+@app.delete("/api/facts/{fact_id}")
+def remove_fact(fact_id: str, request: Request):
+    _laptop_only(request, "Latest facts")
+    if not latest_facts.delete_fact(fact_id):
+        raise HTTPException(status_code=404, detail="Fact not found")
+    return _facts_changed()
 
 
 @app.get("/api/unanswered")

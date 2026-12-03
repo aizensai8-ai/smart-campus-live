@@ -5,7 +5,7 @@
   <meta name="viewport" content="width=device-width, initial-scale=1">
   <title>Documents · {{ site_name }}</title>
   <link rel="stylesheet" href="{{ url_for('static', path='style.css') }}?v=20261203z">
-  <link rel="stylesheet" href="{{ url_for('static', path='theme.css') }}?v=20261203e5">
+  <link rel="stylesheet" href="{{ url_for('static', path='theme.css') }}?v=20261204p1">
 </head>
 <body class="admin-body">
   <header class="admin-top">
@@ -28,20 +28,40 @@
       <p class="upload-status mono-label" id="upload-status" role="status"></p>
     </section>
 
+    <section class="admin-card" id="facts-card">
+      <div class="card-strip"><span class="strip-title"><span class="stop-dot">2</span>Latest facts</span>
+        <span class="mono-label" id="facts-count"></span></div>
+      <p class="admin-hint">For things that change: office holders, student and staff counts, fees, timings.
+        {{ assistant_name }} answers with these word for word, shows the date you last changed them, and they always
+        win over older documents. Write each one as a full sentence.</p>
+      <form id="fact-form" class="fact-form">
+        <label class="fact-field">Topic
+          <input id="fact-topic" type="text" maxlength="60" placeholder="e.g. Principal" required></label>
+        <label class="fact-field">The fact
+          <textarea id="fact-text" maxlength="400" rows="2" placeholder="e.g. The principal of CBIT Kolar is Dr. … (since June 2025)." required></textarea></label>
+        <div class="buzz-row">
+          <button type="submit" class="pill-button" id="fact-save">Save fact &rarr;</button>
+          <button type="button" class="text-button" id="fact-cancel" hidden>Cancel edit</button>
+        </div>
+      </form>
+      <p class="mono-label eval-when" id="fact-status" role="status"></p>
+      <ul class="doc-list" id="fact-list"></ul>
+    </section>
+
     <section class="admin-card">
-      <div class="card-strip"><span class="strip-title"><span class="stop-dot">2</span>What {{ assistant_name }} knows</span><span class="mono-label" id="index-state"></span></div>
+      <div class="card-strip"><span class="strip-title"><span class="stop-dot">3</span>What {{ assistant_name }} knows</span><span class="mono-label" id="index-state"></span></div>
       <ul class="doc-list" id="doc-list"></ul>
     </section>
 
     <section class="admin-card">
-      <div class="card-strip"><span class="strip-title"><span class="stop-dot">3</span>Questions {{ assistant_name }} could not answer</span>
+      <div class="card-strip"><span class="strip-title"><span class="stop-dot">4</span>Questions {{ assistant_name }} could not answer</span>
         <button type="button" class="text-button" id="clear-unanswered">Clear</button></div>
       <p class="admin-hint">Add a document that answers these, and {{ assistant_name }} will know next time.</p>
       <ul class="doc-list" id="unanswered-list"></ul>
     </section>
 
     <section class="admin-card">
-      <div class="card-strip"><span class="strip-title"><span class="stop-dot">4</span>Accuracy test</span>
+      <div class="card-strip"><span class="strip-title"><span class="stop-dot">5</span>Accuracy test</span>
         <button type="button" class="pill-button" id="eval-run">Run evaluation &rarr;</button></div>
       <p class="admin-hint">Asks {{ assistant_name }} 20 fixed questions: 15 answered in our documents (with the right page) and
         5 it must refuse. The same AI, documents and safety checks a student gets.</p>
@@ -59,7 +79,7 @@
     </section>
 
     <section class="admin-card">
-      <div class="card-strip"><span class="strip-title"><span class="stop-dot">5</span>Was {{ assistant_name }} helpful?</span>
+      <div class="card-strip"><span class="strip-title"><span class="stop-dot">6</span>Was {{ assistant_name }} helpful?</span>
         <button type="button" class="text-button" id="clear-votes">Reset</button></div>
       <p class="admin-hint">Thumbs up / down under each answer. Only the counts are kept: no question, no name, no device.</p>
       <div class="eval-board vote-board">
@@ -71,7 +91,7 @@
     </section>
 
     <section class="admin-card">
-      <div class="card-strip"><span class="strip-title"><span class="stop-dot">6</span>Office insights</span>
+      <div class="card-strip"><span class="strip-title"><span class="stop-dot">7</span>Office insights</span>
         <span class="mono-label" id="insight-total"></span></div>
       <p class="admin-hint">The questions {{ assistant_name }} could not answer, grouped by topic. Publish the suggested
         document (add it in step 1) and those questions get answered, with a page citation.</p>
@@ -83,7 +103,7 @@
       <ul class="insight-list" id="insight-list"></ul>
     </section>
     <section class="admin-card">
-      <div class="card-strip"><span class="strip-title"><span class="stop-dot">7</span>Buzzer</span>
+      <div class="card-strip"><span class="strip-title"><span class="stop-dot">8</span>Buzzer</span>
         <span class="mono-label" id="buzz-now"></span></div>
       <p class="admin-hint">How loud the ESP32 beeps when a Smart Wait alert fires. Pick a level, press Test beep (3 seconds,
         nothing saved), then Save as default. 0.02% is the quietest it can go, 100% is full volume.</p>
@@ -105,7 +125,7 @@
     const statusLine = document.getElementById("upload-status");
     const indexState = document.getElementById("index-state");
 
-    function row(main, sub, actionLabel, onAction) {
+    function row(main, sub, actionLabel, onAction, action2Label, onAction2) {
       const li = document.createElement("li");
       const text = document.createElement("div");
       const title = document.createElement("strong");
@@ -123,6 +143,14 @@
         button.addEventListener("click", onAction);
         li.appendChild(button);
       }
+      if (action2Label) {
+        const button2 = document.createElement("button");
+        button2.type = "button";
+        button2.className = "text-button";
+        button2.textContent = action2Label;
+        button2.addEventListener("click", onAction2);
+        li.appendChild(button2);
+      }
       return li;
     }
 
@@ -134,7 +162,8 @@
       docList.replaceChildren();
       for (const d of data.documents) {
         const sub = `${d.pages} page${d.pages === 1 ? "" : "s"} · ${d.chunks} passages · ${Math.max(1, Math.round(d.bytes / 1024))} KB` +
-          (d.builtin ? " · built-in fact sheet" : "");
+          (d.latest ? " · edit them in step 2" : d.builtin ? " · built-in fact sheet" : "");
+        if (d.latest) { docList.appendChild(row(d.title, `${d.chunks} fact${d.chunks === 1 ? "" : "s"} · edit them in step 2`)); continue; }
         docList.appendChild(row(d.title, sub, d.builtin ? "" : "Remove", async () => {
           if (!confirm(`Remove "${d.title}"? ${"{{ assistant_name }}"} will stop using it.`)) return;
           await fetch(`/api/documents/${encodeURIComponent(d.name)}`, { method: "DELETE" });
@@ -179,6 +208,78 @@
 
     loadDocuments();
     loadUnanswered();
+
+    // ---------- Latest facts ----------
+    const factForm = document.getElementById("fact-form");
+    const factTopic = document.getElementById("fact-topic");
+    const factText = document.getElementById("fact-text");
+    const factSave = document.getElementById("fact-save");
+    const factCancel = document.getElementById("fact-cancel");
+    const factStatus = document.getElementById("fact-status");
+    let editingFact = null;
+
+    function stopEditing() {
+      editingFact = null;
+      factForm.reset();
+      factSave.innerHTML = "Save fact &rarr;";
+      factCancel.hidden = true;
+    }
+
+    function showFacts(facts) {
+      const list = document.getElementById("fact-list");
+      list.replaceChildren();
+      document.getElementById("facts-count").textContent = `${facts.length} fact${facts.length === 1 ? "" : "s"}`;
+      if (!facts.length) {
+        list.appendChild(row("No latest facts yet", "Add one above, e.g. Topic: Principal, The fact: The principal is Dr. …"));
+      }
+      for (const f of facts) {
+        list.appendChild(row(`${f.topic}: ${f.text}`, `Updated ${f.updated_label}`, "Edit", () => {
+          editingFact = f.id;
+          factTopic.value = f.topic;
+          factText.value = f.text;
+          factSave.innerHTML = "Save changes &rarr;";
+          factCancel.hidden = false;
+          factStatus.textContent = `Editing "${f.topic}". Saving sets today's date.`;
+          factTopic.focus();
+        }, "Remove", async () => {
+          if (!confirm(`Remove the fact "${f.topic}"? ${"{{ assistant_name }}"} will go back to the documents for it.`)) return;
+          const res = await fetch(`/api/facts/${encodeURIComponent(f.id)}`, { method: "DELETE" });
+          if (res.ok) { showFacts((await res.json()).facts); loadDocuments(); factStatus.textContent = `Removed "${f.topic}".`; }
+          if (editingFact === f.id) stopEditing();
+        }));
+      }
+    }
+
+    async function loadFacts() {
+      const res = await fetch("/api/facts");
+      if (res.ok) showFacts((await res.json()).facts);
+    }
+
+    factForm.addEventListener("submit", async (event) => {
+      event.preventDefault();
+      const body = JSON.stringify({ topic: factTopic.value, text: factText.value });
+      const topic = factTopic.value.trim();
+      factSave.disabled = true;
+      factStatus.textContent = "Saving…";
+      try {
+        const res = await fetch(editingFact ? `/api/facts/${encodeURIComponent(editingFact)}` : "/api/facts",
+          { method: editingFact ? "PUT" : "POST", headers: { "Content-Type": "application/json" }, body });
+        const data = await res.json();
+        if (res.ok) {
+          showFacts(data.facts);
+          loadDocuments();
+          factStatus.textContent = `Saved "${topic}". ${"{{ assistant_name }}"} uses it from now on.`;
+          stopEditing();
+        } else {
+          factStatus.textContent = typeof data.detail === "string" ? data.detail : "Type both a topic and the fact.";
+        }
+      } catch (error) {
+        factStatus.textContent = "Could not save. Is the app still running?";
+      }
+      factSave.disabled = false;
+    });
+    factCancel.addEventListener("click", () => { stopEditing(); factStatus.textContent = ""; });
+    loadFacts();
 
     // ---------- Accuracy test ----------
     const evalRun = document.getElementById("eval-run");

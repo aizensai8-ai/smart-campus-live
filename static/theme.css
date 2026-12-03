@@ -130,6 +130,7 @@ span.citation::before { content: ""; }
 a.citation:hover { background: var(--accent); color: #fff; }
 .citation-live { background: rgba(47, 122, 83, 0.1); color: var(--low); box-shadow: 0 0 0 1px rgba(47, 122, 83, 0.3); }
 .citation-notice { background: rgba(183, 121, 31, 0.12); color: #8a5a12; box-shadow: 0 0 0 1px rgba(183, 121, 31, 0.32); }
+.citation-latest { background: rgba(37, 99, 160, 0.1); color: #1f5a92; box-shadow: 0 0 0 1px rgba(37, 99, 160, 0.3); }
 
 /* Live place cards: soft paper, a thin ring in the crowd-level colour. The video is never animated. */
 .card { background: var(--paper); backdrop-filter: none; -webkit-backdrop-filter: none; border-radius: 20px; animation: none; box-shadow: 0 0 0 1px var(--line), var(--soft-shadow); }
@@ -229,6 +230,11 @@ html.motion-on .stat, html.motion-on .panel-card { animation: none; }
 .buzz-field { display: inline-flex; align-items: center; gap: 8px; font-size: 0.9rem; }
 .buzz-field input[type="number"] { width: 96px; font: inherit; padding: 6px 10px; border: 1px solid var(--line); border-radius: 10px; }
 .eval-details { margin-top: 10px; }
+.fact-form { display: grid; gap: 10px; margin-top: 14px; }
+.fact-field { display: grid; gap: 4px; font-size: 0.9rem; font-weight: 600; color: var(--ink); }
+.fact-field input, .fact-field textarea { font: inherit; font-weight: 400; padding: 8px 12px; border: 1px solid var(--line); border-radius: 10px; background: #fff; resize: vertical; }
+.fact-field input:focus, .fact-field textarea:focus { outline: 2px solid var(--accent); outline-offset: 1px; }
+#fact-list li button + button { margin-left: -4px; }
 .eval-details summary { cursor: pointer; font-weight: 600; color: var(--accent-dark); padding: 6px 0; }
 .eval-rows li, #eval-rows li { padding-left: 12px; border-left: 3px solid transparent; }
 #eval-rows li.eval-pass { border-left-color: #3c9a5f; }

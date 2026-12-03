@@ -37,7 +37,7 @@
     }
   </script>
   <link rel="stylesheet" href="{{ url_for('static', path='style.css') }}?v=20261203z">
-  <link rel="stylesheet" href="{{ url_for('static', path='theme.css') }}?v=20261203f3">
+  <link rel="stylesheet" href="{{ url_for('static', path='theme.css') }}?v=20261204p1">
   <link rel="stylesheet" href="{{ url_for('static', path='showcase.css') }}?v=20261203z">
   <link rel="stylesheet" href="{{ url_for('static', path='floormap.css') }}?v=20261204j">
   <link rel="stylesheet" href="{{ url_for('static', path='vendor/lenis.css') }}?v=1.3.27">
@@ -746,7 +746,7 @@
         }
         const isLink = typeof c.url === "string" && (c.url.startsWith("/cite?") || c.url.startsWith("/documents/"));
         const chip = document.createElement(isLink ? "a" : "span");
-        chip.className = "citation" + (c.live ? " citation-live" : "") + (c.notice ? " citation-notice" : "");
+        chip.className = "citation" + (c.live ? " citation-live" : "") + (c.notice ? " citation-notice" : "") + (c.latest ? " citation-latest" : "");
         chip.textContent = c.label || c.doc || "Document";
         if (c.snippet) chip.title = c.snippet;
         if (isLink) { chip.href = c.url; chip.target = "_blank"; chip.rel = "noopener"; }
@@ -759,7 +759,7 @@
     const voteThanks = document.getElementById("vote-thanks");
     let voteKind = "answered";
     function resetVote(source, text) {
-      const votable = source === "gemini" || source === "local" || source === "documents";
+      const votable = source === "gemini" || source === "local" || source === "documents" || source === "latest";
       askVote.classList.toggle("hidden", !votable);
       askVote.classList.remove("is-done");
       askVote.querySelectorAll(".vote-btn").forEach((b) => { b.disabled = false; b.classList.remove("is-picked"); });
@@ -802,7 +802,7 @@
       askText.textContent = text;
       showFallbackNote(note);
       showCitations(citations);
-      speakButton.classList.toggle("hidden", !(source === "gemini" || source === "local" || source === "offline" || source === "documents" || source === "live" || source === "map"));
+      speakButton.classList.toggle("hidden", !(source === "gemini" || source === "local" || source === "offline" || source === "documents" || source === "live" || source === "map" || source === "latest"));
     }
 
     // Read aloud: first try Gemini's Leda voice; in Privacy mode (or if offline), use an offline female browser voice.
