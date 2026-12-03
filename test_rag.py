@@ -7,6 +7,7 @@ No cameras, no internet, no .env access. Works with or without Ollama running
     python test_rag.py
 """
 
+import os
 import json
 import shutil
 import tempfile
@@ -120,6 +121,41 @@ def main():
         # A key word that is in no document at all ("helipad") also means "not found"
         assert rag.search("Is there a helipad near the hostel?", settings)[0] is False
         ask._run_ai_prompt = real_ai
+
+        # 6b. Kannada (Online mode): translated to English for the search, answered in Kannada, same citations.
+        #     Gemini is replaced by a fake and the key is a dummy, so nothing is sent anywhere.
+        kn_question = "ಹಾಸ್ಟೆಲ್ ವಾರ್ಡನ್ ಯಾರು?"
+        sent = []
+        def fake_gemini(prompt, key, s):
+            sent.append(prompt)
+            if prompt.startswith("Translate this question"):
+                return "Who is the hostel warden?"
+            return "ಹಾಸ್ಟೆಲ್ ವಾರ್ಡನ್ ಶ್ರೀ ರಮೇಶ್, ಕೊಠಡಿ 12.\nENGLISH: The hostel warden is Mr Ramesh, room 12."
+        real_gemini, saved_key = ask.ask_gemini, os.environ.get("GEMINI_API_KEY")
+        ask.ask_gemini = fake_gemini
+        os.environ["GEMINI_API_KEY"] = "dummy-test-value"
+        try:
+            online = dict(settings, privacy_mode=False)
+            ask.clear_answer_cache()
+            out = ask.answer(kn_question, {}, online)
+            assert out["answer"].startswith("ಹಾಸ್ಟೆಲ್") and out["lang"] == "kn", out
+            assert out["citations"] and out["citations"][0]["label"] == "Hostel Guide, page 2", out
+            assert "Kannada" in sent[1] and "Who is the hostel warden?" in sent[1]
+            # Kannada question about something in no document: Kannada "could not find", logged in English
+            ask.ask_gemini = lambda prompt, key, s: "Who won the football world cup in 1998?"
+            ask.clear_answer_cache()
+            out = ask.answer("೧೯೯೮ ಫುಟ್ಬಾಲ್ ವಿಶ್ವಕಪ್ ಗೆದ್ದವರು ಯಾರು?", {}, online)
+            assert out["answer"] == ask.KANNADA_NOT_FOUND and out["citations"] == [], out
+            # Privacy mode: the local AI cannot read Kannada, so it says so instead of guessing
+            ask.clear_answer_cache()
+            out = ask.answer(kn_question, {}, settings)
+            assert out["answer"] == ask.KANNADA_NEEDS_ONLINE, out
+        finally:
+            ask.ask_gemini = real_gemini
+            if saved_key is None:
+                os.environ.pop("GEMINI_API_KEY", None)
+            else:
+                os.environ["GEMINI_API_KEY"] = saved_key
 
         # 7. Remove the document
         assert laptop.delete("/api/documents/Hostel Guide.pdf").status_code == 200

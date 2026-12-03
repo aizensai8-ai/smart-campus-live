@@ -40,6 +40,9 @@ See it yourself: `git log before-hackathon..main --oneline`
   "could not find" replies): no question text, no IP address, no device id is stored
 - Office insights on `/admin`: the questions the assistant could not answer, grouped by topic with counts,
   and the document the office should publish next to answer the most of them (keyword rules, no AI, offline)
+- Kannada (Online mode only): a typed Kannada question is translated to English by Gemini (question text only),
+  searched in the English documents, and answered in Kannada with the same citations and checks. In Privacy
+  mode it says Kannada needs Online mode instead of guessing
 
 ## What it does
 

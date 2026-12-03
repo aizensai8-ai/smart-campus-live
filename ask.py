@@ -584,6 +584,51 @@ def _not_found_answer(question, settings):
             "not_found": True}
 
 
+# ---------- Kannada (Online mode only) ----------
+# The documents are English, so a Kannada question is first turned into English (Gemini, text only), searched the
+# normal way, and answered in Kannada with a hidden English copy. The English copy drives the citations, the number
+# check and "could not find", so a Kannada question gets exactly the same safety checks and citations.
+KANNADA_RE = re.compile(r"[ಀ-೿]")
+KANNADA_NOT_FOUND = "ಕಾಲೇಜಿನ ದಾಖಲೆಗಳಲ್ಲಿ ಈ ಮಾಹಿತಿ ಸಿಗಲಿಲ್ಲ. ದಯವಿಟ್ಟು ಕಚೇರಿಯಲ್ಲಿ ವಿಚಾರಿಸಿ."
+KANNADA_NEEDS_ONLINE = ("ಕನ್ನಡ ಉತ್ತರಗಳಿಗೆ ಆನ್‌ಲೈನ್ ಮೋಡ್ ಬೇಕು. Kannada answers need Online mode: the on-laptop AI "
+                        "only reads English. Please ask in English, or switch Privacy mode off on the laptop.")
+
+
+def is_kannada(text):
+    return bool(KANNADA_RE.search(text or ""))
+
+
+def _kannada_to_english(question, key, settings):
+    """Gemini turns the typed Kannada question into English (only the question text is sent). None if it fails."""
+    # Short forms are spelled out ("T&P" -> "training and placements"): the documents use the full words
+    prompt = ("Translate this question from a college student into simple English. Keep names and numbers exactly. "
+              "Write every short form in full words (for example T&P -> training and placements, HOD -> head of "
+              "department). Reply with only the English question.\n\nQuestion: " + question)
+    try:
+        english = " ".join((ask_gemini(prompt, key, settings) or "").split())
+    except Exception as error:
+        print(f"[Ask] Kannada question could not be translated: {type(error).__name__}")
+        if is_limit_error(error):
+            pause_gemini()
+        return None
+    return english[:300] or None
+
+
+def _kannada_rule(original_question):
+    return (f'\n5. The student asked in Kannada: "{original_question}". Write the answer in simple Kannada (Kannada '
+            f'script), keeping numbers and names as they are. Then add ONE last line that starts with "ENGLISH:" and '
+            f'gives the same answer in English. If the answer is missing, the ENGLISH line must be exactly the '
+            f'"I could not find this..." sentence.')
+
+
+def _split_kannada_answer(text):
+    """'<Kannada answer>\nENGLISH: <English answer>' -> (kannada, english). English is '' if the AI left it out."""
+    parts = re.split(r"\n?\s*\**ENGLISH\**\s*:\s*", text or "", maxsplit=1, flags=re.I)
+    kannada = parts[0].strip()
+    english = parts[1].strip() if len(parts) > 1 else ""
+    return kannada, english
+
+
 def _status_cache_key(question, zones, settings):
     normalized_q = " ".join((question or "").lower().split())
     privacy_mode = bool(settings.get("privacy_mode", True))
@@ -638,6 +683,14 @@ def answer(question, zones, settings):
                 leader_event = None
 
     try:
+        asked_in_kannada = None
+        if is_kannada(question):
+            usable = not privacy_mode and key and not is_gemini_paused()
+            english = _kannada_to_english(question, key, settings) if usable else None
+            if not english:
+                return {"answer": KANNADA_NEEDS_ONLINE, "source": "rules", "citations": [], "lang": "kn"}
+            asked_in_kannada, question = question, english
+            detected_watch = detect_watch_intent(question, zones)
         # "Is the Library busy right now?" is a live-camera question, not a question about today's notices
         notice_first = _asks_about_today_notice(question) and not (
             _mentions_zone(question, zones) and _asks_about_crowd(question))
@@ -650,6 +703,9 @@ def answer(question, zones, settings):
         if not found and not notice_first and not crowd_question:
             # Nothing in the documents matches: say so instead of letting the AI guess.
             out = _not_found_answer(question, settings)
+            if asked_in_kannada:
+                out.update(answer=KANNADA_NOT_FOUND, english=out["answer"], lang="kn", understood_as=question,
+                           note=f'Searched the English documents for: "{question}"')
             with _cache_lock:
                 _answer_cache[cache_key] = (time.monotonic() + ANSWER_CACHE_TTL_SECONDS, dict(out))
             return out
@@ -662,8 +718,14 @@ def answer(question, zones, settings):
                                       crowd=use_crowd)
         local_prompt = _build_prompt(question, zones, settings, local_info, detected_watch, notice_first, is_local=True,
                                      crowd=use_crowd)
+        if asked_in_kannada:
+            online_prompt = online_prompt.replace("\n\nQuestion: ", _kannada_rule(asked_in_kannada) + "\n\nQuestion: ", 1)
         text, source, note = _run_ai_prompt(online_prompt, local_prompt, privacy_mode, key, settings)
         given = (online_prompt if source == "gemini" else local_prompt) or ""
+        kannada_text = None
+        if asked_in_kannada and source == "gemini" and text:
+            kannada_text, english_text = _split_kannada_answer(text)
+            text = english_text or kannada_text       # every check below reads the English copy
 
         text, watch_zone = _extract_watch_zone(text, detected_watch, zones)
         if not text and watch_zone:
@@ -690,6 +752,16 @@ def answer(question, zones, settings):
             if crowd_question and _mentions_zone(text, zones):
                 cites.append({"label": "Live camera count, " + time.strftime("%I:%M %p").lstrip("0"), "live": True})
         out = {"answer": text, "source": source, "citations": cites}
+        if asked_in_kannada:
+            out.update(lang="kn", english=text)
+            if text.startswith(rag.NOT_FOUND.format(desk=_desk(settings))):
+                out["answer"] = KANNADA_NOT_FOUND
+            elif kannada_text and not note:
+                out["answer"] = kannada_text
+            elif source != "gemini":
+                note = (note + " " if note else "") + "Answered in English (Kannada needs Gemini online)."
+            out["understood_as"] = question
+            note = (note + " " if note else "") + f'Searched the English documents for: "{question}"'
         if note:
             out["note"] = note
         if watch_zone:

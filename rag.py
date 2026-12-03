@@ -381,7 +381,7 @@ def citations(hits, answer_text):
         ranked = [scored[0]]
     picked, seen = [], set()
     for overlap, _n, h in ranked:
-        key = (h["doc"], h["page"], h["section"])
+        key = (h["doc"], h["page"], "" if h["page"] else h["section"])   # one chip per document page
         if key in seen:
             continue
         seen.add(key)
