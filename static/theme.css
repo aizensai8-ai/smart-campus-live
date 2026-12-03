@@ -219,6 +219,16 @@ html.motion-on .stat, html.motion-on .panel-card { animation: none; }
 .insight-bar i { display: block; height: 100%; border-radius: 99px; background: linear-gradient(90deg, var(--accent), #e8a15f); }
 .insight-examples { list-style: none; display: flex; flex-wrap: wrap; gap: 6px; }
 .insight-examples li { font-size: 0.82rem; padding: 3px 10px; border-radius: 999px; background: #fff; box-shadow: 0 0 0 1px var(--line); color: var(--text); overflow-wrap: anywhere; }
+.buzz-levels { display: flex; flex-wrap: wrap; gap: 8px; margin-top: 14px; }
+.buzz-chip { font: inherit; font-size: 0.85rem; font-weight: 600; cursor: pointer; padding: 6px 12px; border-radius: 999px; border: 1px solid var(--line); background: #fff; color: var(--text); }
+.buzz-chip:hover { border-color: rgba(201, 100, 66, 0.45); }
+.buzz-chip:focus-visible { outline: 2px solid var(--accent); outline-offset: 2px; }
+.buzz-chip.is-loud { color: #a2401f; }
+.buzz-chip.is-picked { color: #fff; background: var(--accent); border-color: var(--accent); }
+.buzz-row { display: flex; flex-wrap: wrap; align-items: center; gap: 12px 20px; margin-top: 14px; }
+.buzz-field { display: inline-flex; align-items: center; gap: 8px; font-size: 0.9rem; }
+.buzz-field input[type="number"] { width: 96px; font: inherit; padding: 6px 10px; border: 1px solid var(--line); border-radius: 10px; }
+.buzz-field input[type="checkbox"] { width: 18px; height: 18px; accent-color: var(--accent); }
 .eval-details { margin-top: 10px; }
 .eval-details summary { cursor: pointer; font-weight: 600; color: var(--accent-dark); padding: 6px 0; }
 .eval-rows li, #eval-rows li { padding-left: 12px; border-left: 3px solid transparent; }

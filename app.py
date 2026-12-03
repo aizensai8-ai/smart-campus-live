@@ -452,8 +452,44 @@ def trigger_alert(request: Request):
     if not _is_local_request(request):
         raise HTTPException(status_code=403, detail="The ESP32 alert can only be triggered on the laptop itself")
     sent = esp32_alert.trigger_smart_wait_alert(port=SETTINGS.get("esp32_port") or esp32_alert.DEFAULT_PORT,
-                                                volume=SETTINGS.get("buzzer_volume", esp32_alert.DEFAULT_VOLUME))
+                                                volume=SETTINGS.get("buzzer_volume", esp32_alert.DEFAULT_VOLUME),
+                                                relay=SETTINGS.get("buzzer_relay", esp32_alert.DEFAULT_RELAY))
     return {"status": "ok" if sent else "esp32_not_connected"}
+
+
+class BuzzerChoice(BaseModel):
+    volume: float      # percent, 0 to 100, decimals allowed (0.02 = quietest)
+    relay: bool = False
+
+
+def _buzzer_now():
+    return {"volume": esp32_alert.clamp_volume(SETTINGS.get("buzzer_volume", esp32_alert.DEFAULT_VOLUME)),
+            "relay": SETTINGS.get("buzzer_relay", esp32_alert.DEFAULT_RELAY) is True,
+            "port": SETTINGS.get("esp32_port") or esp32_alert.DEFAULT_PORT}
+
+
+@app.get("/api/buzzer")
+def buzzer_settings(request: Request):
+    _laptop_only(request, "The buzzer settings")
+    return _buzzer_now()
+
+
+@app.post("/api/buzzer")
+def buzzer_save(choice: BuzzerChoice, request: Request):
+    # Saves the chosen level as the default for every Smart Wait alert (only these two lines of the settings file change).
+    _laptop_only(request, "The buzzer settings")
+    saved = esp32_alert.save_to_settings(SETTINGS_FILE, choice.volume, choice.relay)
+    SETTINGS["buzzer_volume"], SETTINGS["buzzer_relay"] = saved["volume"], saved["relay"]
+    return _buzzer_now()
+
+
+@app.post("/api/buzzer/test")
+def buzzer_test(choice: BuzzerChoice, request: Request):
+    # One 3-second beep at the chosen level, without saving it.
+    _laptop_only(request, "The buzzer test")
+    sent = esp32_alert.trigger_smart_wait_alert(port=SETTINGS.get("esp32_port") or esp32_alert.DEFAULT_PORT,
+                                                volume=choice.volume, relay=choice.relay)
+    return {"status": "ok" if sent else "esp32_not_connected", "volume": esp32_alert.clamp_volume(choice.volume)}
 
 
 @app.get("/video/{zone_id}")

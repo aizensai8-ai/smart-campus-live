@@ -6,6 +6,7 @@ Run inside the project folder with (venv) active:
     python test_public_limits.py
 """
 
+import json
 import re
 import tempfile
 import time
@@ -21,6 +22,7 @@ from fastapi.testclient import TestClient
 dotenv.load_dotenv = lambda *args, **kwargs: False
 
 import app  # noqa: E402
+import esp32_alert  # noqa: E402
 import feedback  # noqa: E402
 import insights  # noqa: E402
 import detector  # noqa: E402
@@ -143,6 +145,30 @@ def run_tests():
             saved = (tmp_dir / "feedback_test.json").read_text(encoding="utf-8")
             assert "192.168" not in saved and "10.0" not in saved and "question" not in saved, saved
             assert laptop.delete("/api/feedback").json()["total"] == 0
+
+            # Buzzer card: laptop only (a phone must never beep it, change it or read the port)
+            assert phone.get("/api/buzzer", headers=spoof).status_code == 403
+            assert phone.post("/api/buzzer", json={"volume": 100, "relay": True}, headers=spoof).status_code == 403
+            assert phone.post("/api/buzzer/test", json={"volume": 100}, headers=spoof).status_code == 403
+            assert set(laptop.get("/api/buzzer").json()) == {"volume", "relay", "port"}
+            # Relay stays still unless asked (no click), volume goes first, then the 3-second beep
+            assert esp32_alert.alert_bytes(0.05) == b"R0\nV0.05\n2"
+            assert esp32_alert.alert_bytes(150, relay=True) == b"R1\nV100\n2"
+            assert esp32_alert.clamp_volume("nan") == esp32_alert.DEFAULT_VOLUME
+            # Saving changes only the two buzzer lines; a file without them gets them added
+            with tempfile.TemporaryDirectory() as tmp:
+                original = app.SETTINGS_FILE.read_text(encoding="utf-8")
+                copy = Path(tmp) / "settings.json"
+                copy.write_text(original, encoding="utf-8")
+                assert esp32_alert.save_to_settings(copy, "0.05", False) == {"volume": 0.05, "relay": False}
+                after = copy.read_text(encoding="utf-8")
+                changed = [line for line in after.splitlines() if line not in original.splitlines()]
+                assert all('"buzzer_' in line for line in changed), changed
+                assert json.loads(after)["buzzer_volume"] == 0.05 and json.loads(after)["buzzer_relay"] is False
+                bare = Path(tmp) / "bare.json"
+                bare.write_text('{\n  "site_name": "X"\n}\n', encoding="utf-8")
+                esp32_alert.save_to_settings(bare, 0.5, True)
+                assert json.loads(bare.read_text(encoding="utf-8")) == {"buzzer_relay": True, "buzzer_volume": 0.5, "site_name": "X"}
 
             # Office insights: laptop only; unanswered questions grouped by topic with a document to publish
             assert phone.get("/api/insights", headers=spoof).status_code == 403
