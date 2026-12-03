@@ -119,6 +119,7 @@ h1, h2, h3, .brand, .panel-title, .card-head h2, .display-title {
 span.citation::before { content: ""; }
 a.citation:hover { background: var(--accent); color: #fff; }
 .citation-live { background: rgba(47, 122, 83, 0.1); color: var(--low); box-shadow: 0 0 0 1px rgba(47, 122, 83, 0.3); }
+.citation-notice { background: rgba(183, 121, 31, 0.12); color: #8a5a12; box-shadow: 0 0 0 1px rgba(183, 121, 31, 0.32); }
 
 /* Live place cards: soft paper, a thin ring in the crowd-level colour. The video is never animated. */
 .card { background: var(--paper); backdrop-filter: none; -webkit-backdrop-filter: none; border-radius: 20px; animation: none; box-shadow: 0 0 0 1px var(--line), var(--soft-shadow); }

@@ -189,6 +189,16 @@ def _bm25_scores(query_words, chunks, df, avg_len):
     return scores
 
 
+def _coverage(query_words, chunks):
+    """Share of the question's different words that a passage contains (0..1).
+    Stops a page that repeats ONE word many times (e.g. "Companies" on a registration certificate)
+    from beating a passage that matches the whole question."""
+    wanted = set(query_words)
+    if not wanted:
+        return [0.0] * len(chunks)
+    return [sum(1 for w in wanted if w in chunk["_word_set"]) / len(wanted) for chunk in chunks]
+
+
 # ---------- meaning search (local embeddings through Ollama) ----------
 
 def _embed(texts, settings, kind):
@@ -244,6 +254,7 @@ def rebuild(settings, wait=False):
             df = {}
             for c in chunks:
                 c["_words"] = _words(c["section"] + " " + c["doc"] + " " + c["text"])
+                c["_word_set"] = set(c["_words"])
                 for w in set(c["_words"]):
                     df[w] = df.get(w, 0) + 1
             avg_len = sum(len(c["_words"]) for c in chunks) / max(len(chunks), 1)
@@ -308,6 +319,7 @@ def search(question, settings, k=4):
     q_words = _words(question)
     word_scores = _bm25_scores(q_words, chunks, df, avg_len)
     best_word = max(word_scores) if word_scores else 0.0
+    coverage = _coverage(q_words, chunks)
 
     meaning = None
     if vectors is not None:
@@ -319,7 +331,7 @@ def search(question, settings, k=4):
 
     combined = []
     for i, chunk in enumerate(chunks):
-        w = word_scores[i] / best_word if best_word > 0 else 0.0
+        w = word_scores[i] / best_word * coverage[i] if best_word > 0 else 0.0
         score = (0.65 * meaning[i] + 0.35 * w) if meaning is not None else w
         combined.append((score, i))
     combined.sort(reverse=True)
@@ -367,13 +379,13 @@ def citations(hits, answer_text):
     if not ranked and hits:
         ranked = [scored[0]]
     picked, seen = [], set()
-    for _, _, h in ranked:
+    for overlap, _n, h in ranked:
         key = (h["doc"], h["page"], h["section"])
         if key in seen:
             continue
         seen.add(key)
         item = {"doc": h["doc"], "page": h["page"], "section": h["section"].title() if not h["page"] else "",
-                "label": cite_label(h), "snippet": h["text"][:280]}
+                "label": cite_label(h), "snippet": h["text"][:280], "match": overlap}
         if h.get("file"):
             item["url"] = f"/documents/{h['file']}" + (f"#page={h['page']}" if h["file"].lower().endswith(".pdf") else "")
         picked.append(item)

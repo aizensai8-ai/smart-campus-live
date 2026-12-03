@@ -279,6 +279,7 @@ def _build_prompt(question, zones, settings, campus_info, detected_watch=None, n
         return f"""You are {assistant_name}, the help desk for {site_name}.
 
 QUESTION TO ANSWER: {question}
+TODAY IS: {time.strftime("%A, %d %B %Y")}
 
 LIVE CROWD NUMBERS (right now):
 {crowd_text}
@@ -347,6 +348,26 @@ def _notice_tokens(text):
         if len(tok) >= 4 and tok.endswith("s"):
             expanded.add(tok[:-1])
     return expanded
+
+
+def _with_notice_citation(answer_text, cites):
+    """If the answer came from a staff notice, cite that notice (with its posting time) instead of
+    a document that only shares a word or two with the answer."""
+    answer_words = set(rag._words(answer_text))
+    answer_numbers = rag._number_set(answer_text)
+    best, best_words, best_score = None, 0, 0
+    for item in notices.list_notices():
+        text = item.get("text", "")
+        shared = len(answer_words & set(rag._words(text)))
+        score = shared + 2 * len(answer_numbers & rag._number_set(text))   # a shared time like 4:30 counts double
+        if score > best_score:
+            best, best_words, best_score = item, shared, score
+    if not best or best_score < 3:
+        return cites
+    notice_cite = {"label": "Staff notice, posted " + best.get("time", "today"), "notice": True,
+                   "snippet": best.get("text", "")[:280]}
+    stronger_docs = [c for c in cites if c.get("match", 0) > best_words]
+    return [notice_cite] + stronger_docs
 
 
 def _notice_overlaps(question):
@@ -536,6 +557,7 @@ def _answer_plan(question, zones, settings, matched_places, privacy_mode=True, k
     return out
 
 
+NOTICE_DOC_MIN = 0.75   # when today's notices match, add documents only if they match this strongly
 CROWD_WORDS = ("busy", "crowd", "crowded", "quiet", "rush", "queue", "line", "wait", "waiting", "people",
                "empty", "free seat", "seats", "packed", "full right now", "least", "less crowded")
 GREETINGS = ("hi", "hello", "hey", "hai", "namaste", "namaskara", "thanks", "thank you", "good morning",
@@ -616,9 +638,14 @@ def answer(question, zones, settings):
                 leader_event = None
 
     try:
-        notice_first = _asks_about_today_notice(question)
+        # "Is the Library busy right now?" is a live-camera question, not a question about today's notices
+        notice_first = _asks_about_today_notice(question) and not (
+            _mentions_zone(question, zones) and _asks_about_crowd(question))
         crowd_question = bool(detected_watch) or _mentions_zone(question, zones) or _asks_about_crowd(question)
+        notice_in_prompt = notice_first or _notice_overlaps(question)
         found, hits = rag.search(question, settings)   # always: a notice and a document can both matter
+        if notice_first and hits and hits[0]["score"] < NOTICE_DOC_MIN:
+            hits = []   # a "today" question: the notice is the answer, weak document matches only confuse the small AI
 
         if not found and not notice_first and not crowd_question:
             # Nothing in the documents matches: say so instead of letting the AI guess.
@@ -658,6 +685,8 @@ def answer(question, zones, settings):
                 text = rag.quoted_answer(question, hits)
                 note = "Quoted word for word from the document, so no detail is made up."
             cites = rag.citations(hits, text) if hits else []
+            if notice_in_prompt:
+                cites = _with_notice_citation(text, cites)
             if crowd_question and _mentions_zone(text, zones):
                 cites.append({"label": "Live camera count, " + time.strftime("%I:%M %p").lstrip("0"), "live": True})
         out = {"answer": text, "source": source, "citations": cites}

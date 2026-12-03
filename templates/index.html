@@ -17,8 +17,9 @@
   <meta charset="utf-8">
   <meta name="viewport" content="width=device-width, initial-scale=1">
   <title>{{ site_name }}</title>
-  <link rel="stylesheet" href="{{ url_for('static', path='style.css') }}?v=20261203v">
-  <link rel="stylesheet" href="{{ url_for('static', path='theme.css') }}?v=20261203v">
+  <link rel="stylesheet" href="{{ url_for('static', path='style.css') }}?v=20261203y">
+  <link rel="stylesheet" href="{{ url_for('static', path='theme.css') }}?v=20261203y">
+  <link rel="stylesheet" href="{{ url_for('static', path='showcase.css') }}?v=20261203y">
   <link rel="stylesheet" href="{{ url_for('static', path='vendor/lenis.css') }}?v=1.3.27">
 </head>
 <body class="{{ 'is-private' if privacy_mode else '' }}{{ ' is-ghost' if ghost_view else '' }}">
@@ -67,21 +68,48 @@
   </header>
 
   <main>
-    <!-- Editorial Hero Observatory Ribbon -->
-    <div class="hero-ribbon">
-      <div class="hero-eyebrow"><span class="hero-eyebrow-dot"></span>Live {{ "Hospital" if is_hosp else "Campus" }} Observatory &middot; Edge Privacy Active</div>
-      <div class="hero-pulse-pill" id="campus-pulse-pill" data-level="low">
-        <span class="pulse-dot"></span>
-        <span id="campus-pulse-text">Monitoring live sensors&hellip;</span>
+    <!-- Hero: headline on the left, live campus map on the right -->
+    <section class="hero" aria-label="About this dashboard">
+      <div class="hero-copy">
+        <div class="hero-ribbon">
+          <div class="hero-eyebrow"><span class="hero-eyebrow-dot"></span>Live {{ "Hospital" if is_hosp else "Campus" }} Observatory &middot; Edge Privacy Active</div>
+          <div class="hero-pulse-pill" id="campus-pulse-pill" data-level="low">
+            <span class="pulse-dot"></span>
+            <span id="campus-pulse-text">Monitoring live sensors&hellip;</span>
+          </div>
+        </div>
+        {% set tw = (tagline or '').split() %}
+        <h1 class="display-title">{{ tw[:-1]|join(' ') }} <em class="hl">{{ tw[-1] if tw else '' }}.</em></h1>
+        <p class="lead">Live crowd numbers from cameras that count people on this laptop, and {{ assistant_name }}, who answers only from {{ "hospital" if is_hosp else "college" }} documents and shows the document and page for every answer.</p>
+        <div class="hero-actions">
+          <a class="cta cta-primary" href="#ask">Ask {{ assistant_name }} &rarr;</a>
+          <a class="cta cta-ghost" href="#places">See live places</a>
+        </div>
+      </div>
+      <figure class="hero-map">
+        <div class="map-head"><span class="map-title">{{ "Hospital" if is_hosp else "Campus" }} right now</span><span class="map-live"><i></i>Live</span></div>
+        <svg id="campus-map" viewBox="0 0 520 400" role="img" aria-label="Live map: each stop glows with how busy it is"></svg>
+        <figcaption class="map-legend"><span><i class="lg lg-low"></i>Calm</span><span><i class="lg lg-medium"></i>Getting busy</span><span><i class="lg lg-high"></i>Crowded</span><span><i class="lg lg-plain"></i>No camera</span></figcaption>
+      </figure>
+      {% set stops = [] %}
+      {% for z in zones %}{% set _ = stops.append({"id": z.id, "name": z.name, "camera": true}) %}{% endfor %}
+      {% for p in map_places or [] %}{% set _ = stops.append({"id": p.id, "name": p.name, "camera": false}) %}{% endfor %}
+      <script type="application/json" id="map-stops">{{ stops|tojson }}</script>
+    </section>
+
+    <!-- Live ticker, like a station display (two copies so it loops without a gap) -->
+    <div class="ticker" aria-label="Live updates">
+      <div class="ticker-track">
+        {% for round in range(2) %}
+        <div class="ticker-group"{% if round %} aria-hidden="true"{% endif %}>
+          {% for n in (notices or [])[:5] %}<span class="tick"><i class="tick-dot tick-notice"></i>{{ n.text }}</span>{% endfor %}
+          {% for z in zones %}<span class="tick"><i class="tick-dot tick-live"></i>{{ z.name }} &middot; counted live, never recorded</span>{% endfor %}
+          <span class="tick"><i class="tick-dot"></i>Every answer shows the document and page</span>
+          <span class="tick"><i class="tick-dot"></i>Privacy mode: nothing leaves this laptop</span>
+        </div>
+        {% endfor %}
       </div>
     </div>
-
-    <!-- Hero: one big headline -->
-    <section class="hero" aria-label="About this dashboard">
-      {% set tw = (tagline or '').split() %}
-      <h1 class="display-title">{{ tw[:-1]|join(' ') }} <em class="hl">{{ tw[-1] if tw else '' }}.</em></h1>
-      <p class="lead">Live crowd numbers from cameras that count people on this laptop, and {{ assistant_name }}, who answers only from {{ "hospital" if is_hosp else "college" }} documents and shows the document and page for every answer.</p>
-    </section>
 
     <!-- Top 4-column Bento KPI strip -->
     <p class="section-tag"><span class="stop-dot">1</span>Live numbers</p>
@@ -243,6 +271,7 @@
     </section>
 
     <!-- Equal 2-column Spatial Zone Grid -->
+    <div class="places-band" id="places">
     <p class="section-tag"><span class="stop-dot">3</span>Live places</p>
     <section class="grid">
       {% for z in zones %}
@@ -293,6 +322,41 @@
       </article>
       {% endfor %}
     </section>
+    </div>
+
+    <!-- The privacy story: pinned and scrolled sideways on laptops, stacked on phones -->
+    <section class="story" id="how" aria-label="How it stays private">
+      <p class="section-tag"><span class="stop-dot">4</span>How it stays private</p>
+      <h2 class="story-title">Private by design. <em class="hl">Useful</em> by default.</h2>
+      <div class="story-pin">
+        <div class="story-track">
+          <article class="story-card">
+            <span class="story-num">01</span>
+            <svg class="story-icon" viewBox="0 0 64 64" aria-hidden="true"><rect x="6" y="16" width="38" height="32" rx="6"/><path d="M44 28l14-8v24l-14-8"/><circle cx="25" cy="32" r="8"/><path d="M10 54L54 10"/></svg>
+            <h3>The camera counts.<br>It never records.</h3>
+            <p>People are counted by a small AI on this laptop. Faces are blurred or shown as green outlines, and no photo or video is ever saved or sent.</p>
+          </article>
+          <article class="story-card">
+            <span class="story-num">02</span>
+            <svg class="story-icon" viewBox="0 0 64 64" aria-hidden="true"><path d="M14 6h26l12 12v40H14z"/><path d="M40 6v12h12"/><path d="M22 30h22M22 38h22M22 46h14"/></svg>
+            <h3>{{ assistant_name }} reads only<br>{{ "hospital" if is_hosp else "college" }} documents.</h3>
+            <p>Answers come from the uploaded PDFs, with the document and page shown under every answer. If it is not in the documents, {{ assistant_name }} says so instead of guessing.</p>
+          </article>
+          <article class="story-card">
+            <span class="story-num">03</span>
+            <svg class="story-icon" viewBox="0 0 64 64" aria-hidden="true"><rect x="18" y="4" width="28" height="56" rx="6"/><path d="M28 52h8"/><path d="M25 30l5 5 10-11"/></svg>
+            <h3>You know<br>before you go.</h3>
+            <p>Live numbers, a chime when a place gets quiet, and a visit plan, on any phone on the {{ "hospital" if is_hosp else "campus" }} Wi-Fi. No app, no login.</p>
+          </article>
+          <article class="story-card story-proof">
+            <span class="story-num">04</span>
+            <p class="proof-big">0&nbsp;B</p>
+            <h3>Sent to the cloud<br>in Privacy mode.</h3>
+            <p>The live counter at the bottom of this page proves it. Online mode is a switch on this laptop only.</p>
+          </article>
+        </div>
+      </div>
+    </section>
   </main>
 
   <footer>
@@ -335,6 +399,7 @@
   </div>
   {% endif %}
 
+  <div class="scroll-progress" aria-hidden="true"></div>
   <a href="#ask" class="float-pill" id="ask-pill"><span class="pill-orb" aria-hidden="true"></span>Ask {{ assistant_name }} &rarr;</a>
 
   <script src="{{ url_for('static', path='smart_wait.js') }}?v=20261129m"></script>
@@ -576,7 +641,7 @@
       for (const c of list) {
         const isLink = typeof c.url === "string" && c.url.startsWith("/documents/");
         const chip = document.createElement(isLink ? "a" : "span");
-        chip.className = "citation" + (c.live ? " citation-live" : "");
+        chip.className = "citation" + (c.live ? " citation-live" : "") + (c.notice ? " citation-notice" : "");
         chip.textContent = c.label || c.doc || "Document";
         if (c.snippet) chip.title = c.snippet;
         if (isLink) { chip.href = c.url; chip.target = "_blank"; chip.rel = "noopener"; }
@@ -1384,10 +1449,11 @@
       });
     }
   </script>
+  <script src="{{ url_for('static', path='map.js') }}?v=20261203y" defer></script>
   <script src="{{ url_for('static', path='vendor/gsap.min.js') }}?v=3.15.1" defer></script>
   <script src="{{ url_for('static', path='vendor/ScrollTrigger.min.js') }}?v=3.15.1" defer></script>
   <script src="{{ url_for('static', path='vendor/SplitText.min.js') }}?v=3.15.1" defer></script>
   <script src="{{ url_for('static', path='vendor/lenis.min.js') }}?v=1.3.27" defer></script>
-  <script src="{{ url_for('static', path='motion.js') }}?v=20261203w" defer></script>
+  <script src="{{ url_for('static', path='motion.js') }}?v=20261203y" defer></script>
 </body>
 </html>

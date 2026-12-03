@@ -152,6 +152,9 @@ async def dashboard(request: Request):
         "ghost_view": bool(SETTINGS.get("ghost_view", False)) if is_local else True,
         "notices": notices.list_notices(),
         "is_local": is_local,
+        # For the hero campus map: places without a camera (office, shop) are shown as plain stops
+        "map_places": [{"id": str(p.get("id", "")), "name": str(p.get("name", ""))}
+                       for p in SETTINGS.get("visit_places", [])][:4],
     })
 
 

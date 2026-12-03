@@ -1,95 +1,225 @@
-// motion.js - scroll effects for the dashboard. Everything runs from local files (static/vendor),
-// so no outside server is ever called.
+// motion.js - all scroll and entrance effects. Runs only from local files (static/vendor): no outside servers.
 // Rules: the live video is never animated; "reduce motion" users get no motion at all;
-// phones get lighter effects and their normal native scrolling (no Lenis).
+// phones get light effects and their own native scrolling (no Lenis, no pinning, no 3D).
 (function () {
   "use strict";
+  const html = document.documentElement;
 
-  // 1. The floating "Ask Bella" pill works for everyone, motion or not.
+  // ---------- 1. Works for everyone: smooth jumps for the CTA links + the floating pill ----------
   const pill = document.getElementById("ask-pill");
   const askSection = document.getElementById("ask");
   const askInput = document.getElementById("ask-input");
   let lenis = null;
 
-  if (pill && askSection) {
-    pill.addEventListener("click", (event) => {
+  function goTo(target, focusAsk) {
+    if (lenis) lenis.scrollTo(target, { offset: -84 });
+    else target.scrollIntoView({ block: "start" });
+    if (focusAsk && askInput) askInput.focus({ preventScroll: true });
+  }
+  document.querySelectorAll('a[href="#ask"], a[href="#places"]').forEach((link) => {
+    link.addEventListener("click", (event) => {
+      const target = document.querySelector(link.getAttribute("href"));
+      if (!target) return;
       event.preventDefault();
-      if (lenis) lenis.scrollTo(askSection, { offset: -90 });
-      else askSection.scrollIntoView({ block: "start" });
-      if (askInput) askInput.focus({ preventScroll: true });
+      goTo(target, link.getAttribute("href") === "#ask");
     });
-    if ("IntersectionObserver" in window) {
-      new IntersectionObserver((entries) => {
-        pill.classList.toggle("is-hidden", entries[0].isIntersecting);
-      }, { threshold: 0.25 }).observe(askSection);
-    }
+  });
+
+  // The pill hides while the hero (which has its own button) or the Ask box is on screen.
+  if (pill && "IntersectionObserver" in window) {
+    const visible = new Set();
+    const watch = [document.querySelector(".hero"), askSection].filter(Boolean);
+    new IntersectionObserver((entries) => {
+      entries.forEach((e) => (e.isIntersecting ? visible.add(e.target) : visible.delete(e.target)));
+      pill.classList.toggle("is-hidden", visible.size > 0);
+    }, { threshold: 0.2 }).observe(watch[0]);
+    if (watch[1]) new IntersectionObserver((entries) => {
+      entries.forEach((e) => (e.isIntersecting ? visible.add(e.target) : visible.delete(e.target)));
+      pill.classList.toggle("is-hidden", visible.size > 0);
+    }, { threshold: 0.2 }).observe(watch[1]);
   }
 
-  // 2. Motion only when the visitor allows it and GSAP loaded.
+  // ---------- 2. Motion only when the visitor allows it and GSAP loaded ----------
   const reduce = window.matchMedia("(prefers-reduced-motion: reduce)").matches;
-  if (reduce || !window.gsap || !window.ScrollTrigger) return;
-
   const gsap = window.gsap;
-  gsap.registerPlugin(window.ScrollTrigger);
+  const ScrollTrigger = window.ScrollTrigger;
+  if (reduce || !gsap || !ScrollTrigger) return;
+  gsap.registerPlugin(ScrollTrigger);
   if (window.SplitText) gsap.registerPlugin(window.SplitText);
-  document.documentElement.classList.add("motion-on");
+  html.classList.add("motion-on");
 
   const isPhone = window.matchMedia("(max-width: 899px), (pointer: coarse)").matches;
 
-  // 3. Smooth scrolling with Lenis: desktop mouse/trackpad only.
+  // Smooth scrolling (Lenis): desktop mouse/trackpad only
   if (!isPhone && window.Lenis) {
     lenis = new window.Lenis({ duration: 1.1, smoothWheel: true });
-    lenis.on("scroll", window.ScrollTrigger.update);
+    lenis.on("scroll", ScrollTrigger.update);
     gsap.ticker.add((time) => lenis.raf(time * 1000));
     gsap.ticker.lagSmoothing(0);
   }
 
-  // 4. Big headlines rise in word by word (fonts first, so lines split in the right places).
-  const titles = document.querySelectorAll(".display-title");
-  if (window.SplitText && titles.length) {
+  // Thin progress line at the very top
+  gsap.to(".scroll-progress", { scaleX: 1, ease: "none", scrollTrigger: { start: 0, end: "max", scrub: 0.3 } });
+
+  // ---------- 3. Hero: headline letters flip in like a departure board ----------
+  const title = document.querySelector(".hero .display-title");
+  if (title && window.SplitText) {
     const ready = document.fonts && document.fonts.ready ? document.fonts.ready : Promise.resolve();
     ready.then(() => {
-      titles.forEach((title) => {
-        window.SplitText.create(title, {
-          type: "words",
-          onSplit(self) {
-            return gsap.from(self.words, {
-              autoAlpha: 0, y: 18, duration: isPhone ? 0.5 : 0.8, ease: "power2.out", stagger: 0.07,
-              scrollTrigger: { trigger: title, start: "top 90%", once: true },
-            });
-          },
-        });
+      window.SplitText.create(title, {
+        type: "words,chars",
+        onSplit(self) {
+          return gsap.from(self.chars, {
+            rotationX: -95, yPercent: 30, autoAlpha: 0, transformOrigin: "50% 0% -12px",
+            duration: isPhone ? 0.55 : 0.75, ease: "back.out(1.7)", stagger: isPhone ? 0.02 : 0.03,
+          });
+        },
       });
     });
   }
-
-  // 5. Cards and labels slide up as they scroll into view.
-  //    Only text parts: the camera card's .card-body, never .video-mat / the <img> stream.
-  const parts = gsap.utils.toArray(
-    ".section-tag, .hero .lead, .summary .stat, .command-row > .panel-card, .grid .card .card-body"
-  );
-  if (!parts.length) return;
-  gsap.set(parts, { autoAlpha: 0, y: isPhone ? 14 : 28 });
-  window.ScrollTrigger.batch(parts, {
-    start: "top 92%",
-    once: true,
-    onEnter: (batch) => {
-      gsap.to(batch, {
-        autoAlpha: 1, y: 0, duration: isPhone ? 0.45 : 0.7, ease: "power3.out",
-        stagger: 0.08, overwrite: true, clearProps: "transform,opacity,visibility",
-      });
-      // Numbered stops "pop" onto the route as you reach them
-      const stops = batch.map((el) => el.querySelector(".stop-dot")).filter(Boolean);
-      if (stops.length) gsap.from(stops, { scale: 0.3, duration: 0.55, ease: "back.out(2.4)", stagger: 0.08 });
-    },
+  gsap.from([".hero-ribbon", ".hero .lead", ".hero-actions"], {
+    autoAlpha: 0, y: 22, duration: 0.8, ease: "power3.out", stagger: 0.12, delay: 0.35,
+    clearProps: "transform,opacity,visibility",
   });
-  // Safety net: anything already on screen but still hidden after 4 s (odd browser) is shown.
-  setTimeout(() => {
-    parts.forEach((el) => {
-      const onScreen = el.getBoundingClientRect().top < window.innerHeight;
-      if (onScreen && getComputedStyle(el).visibility === "hidden") {
-        gsap.set(el, { clearProps: "transform,opacity,visibility" });
-      }
+
+  // ---------- 4. Live map: the route draws itself, stops pop in, a dot travels the route ----------
+  const route = document.getElementById("map-route");
+  if (route && route.getTotalLength) {
+    const length = route.getTotalLength();
+    gsap.fromTo(route, { strokeDasharray: length, strokeDashoffset: length },
+      { strokeDashoffset: 0, duration: 1.8, ease: "power2.inOut", delay: 0.45 });
+    gsap.from(".map-stop", { autoAlpha: 0, duration: 0.4, stagger: 0.2, delay: 0.6 });
+    gsap.from(".map-stop .stop-ring, .map-stop .stop-core", {
+      scale: 0, transformOrigin: "50% 50%", duration: 0.6, ease: "back.out(3)", stagger: 0.1, delay: 0.6,
     });
-  }, 4000);
+    const traveller = document.getElementById("map-traveller");
+    if (traveller && length > 0) {
+      const state = { p: 0 };
+      const trip = gsap.to(state, {
+        p: 1, duration: Math.max(5, length / 70), ease: "none", repeat: -1, delay: 2.3,
+        onStart: () => gsap.to(traveller, { opacity: 1, duration: 0.4 }),
+        onUpdate: () => {
+          const pt = route.getPointAtLength(state.p * length);
+          traveller.setAttribute("cx", pt.x.toFixed(1));
+          traveller.setAttribute("cy", pt.y.toFixed(1));
+        },
+      });
+      // Only travel while the map is on screen (saves battery)
+      ScrollTrigger.create({ trigger: ".hero-map", start: "top bottom", end: "bottom top",
+        onToggle: (self) => (self.isActive ? trip.resume() : trip.pause()) });
+    }
+  }
+
+  // ---------- 5. Laptop-only depth effects ----------
+  const mm = gsap.matchMedia();
+  mm.add("(min-width: 900px) and (pointer: fine)", () => {
+    // Hero: the map drifts slower than the page, the words fade as you leave
+    gsap.to(".hero-map", { yPercent: -10, scale: 0.97, ease: "none",
+      scrollTrigger: { trigger: ".hero", start: "top top", end: "bottom top", scrub: true } });
+    gsap.to(".hero-copy", { yPercent: -18, autoAlpha: 0.15, ease: "none",
+      scrollTrigger: { trigger: ".hero", start: "top top", end: "bottom top", scrub: true } });
+
+    // The live-numbers board tilts up into place
+    gsap.from(".summary", { rotationX: 16, y: 70, transformPerspective: 1200, transformOrigin: "50% 100%", ease: "none",
+      scrollTrigger: { trigger: ".summary", start: "top bottom", end: "top 60%", scrub: 0.6 } });
+
+    // The privacy story scrolls sideways while the section is pinned
+    const story = document.querySelector(".story");
+    const pinBox = document.querySelector(".story-pin");
+    const track = document.querySelector(".story-track");
+    if (story && pinBox && track) {
+      html.classList.add("story-sideways");
+      let bar = story.querySelector(".story-bar");
+      if (!bar) {
+        bar = document.createElement("div");
+        bar.className = "story-bar";
+        bar.appendChild(document.createElement("i"));
+        story.appendChild(bar);
+      }
+      const distance = () => Math.max(0, track.scrollWidth - pinBox.clientWidth);
+      const sideways = gsap.timeline({
+        defaults: { ease: "none" },
+        scrollTrigger: { trigger: story, start: "top 76px", end: () => "+=" + distance(), pin: true, scrub: 0.8,
+          invalidateOnRefresh: true },
+      });
+      sideways.to(track, { x: () => -distance() }, 0).to(bar.firstChild, { scaleX: 1 }, 0);
+      // Each card's icon swings in as the card slides past
+      track.querySelectorAll(".story-card").forEach((card) => {
+        const icon = card.querySelector(".story-icon, .proof-big");
+        if (!icon) return;
+        gsap.from(icon, { rotate: -18, scale: 0.6, autoAlpha: 0, ease: "none",
+          scrollTrigger: { trigger: card, containerAnimation: sideways, start: "left 95%", end: "left 55%", scrub: true } });
+      });
+    }
+    return () => html.classList.remove("story-sideways");
+  });
+
+  // ---------- 6. Everyone: dark band, section stops, reveals ----------
+  const band = document.querySelector(".places-band");
+  if (band) {
+    gsap.set(band, { "--band": 0 });
+    gsap.to(band, { "--band": 1, ease: "none", scrollTrigger: { trigger: band, start: "top 88%", end: "top 40%", scrub: true } });
+    ScrollTrigger.create({ trigger: band, start: "top 62%", end: "bottom top", toggleClass: { targets: band, className: "is-dark" } });
+  }
+
+  // Text parts slide up as they arrive. Camera cards: only .card-body, never the video.
+  let selector = ".section-tag, .summary .stat, .command-row > .panel-card, .grid .card .card-body";
+  if (!html.classList.contains("story-sideways")) selector += ", .story-card";
+  const parts = gsap.utils.toArray(selector);
+  if (parts.length) {
+    gsap.set(parts, { autoAlpha: 0, y: isPhone ? 14 : 28 });
+    ScrollTrigger.batch(parts, {
+      start: "top 92%",
+      once: true,
+      onEnter: (batch) => {
+        gsap.to(batch, { autoAlpha: 1, y: 0, duration: isPhone ? 0.45 : 0.7, ease: "power3.out",
+          stagger: 0.08, overwrite: true, clearProps: "transform,opacity,visibility" });
+        const stops = batch.map((el) => el.querySelector(".stop-dot")).filter(Boolean);
+        if (stops.length) gsap.from(stops, { scale: 0.3, duration: 0.55, ease: "back.out(2.4)", stagger: 0.08 });
+      },
+    });
+    // Safety net: anything already on screen but still hidden after 4 s (odd browser) is shown.
+    setTimeout(() => {
+      parts.forEach((el) => {
+        if (el.getBoundingClientRect().top < window.innerHeight && getComputedStyle(el).visibility === "hidden") {
+          gsap.set(el, { clearProps: "transform,opacity,visibility" });
+        }
+      });
+    }, 4000);
+  }
+
+  // Live numbers flip like a departure board when they change
+  const lastValue = new Map();
+  const flipWatcher = new MutationObserver((mutations) => {
+    for (const m of mutations) {
+      const el = m.target.nodeType === 1 ? m.target : m.target.parentElement;
+      if (!el || !el.classList.contains("stat-value")) continue;
+      const value = el.textContent;
+      if (lastValue.get(el) !== value) {
+        lastValue.set(el, value);
+        el.classList.remove("flip");
+        void el.offsetWidth;          // restart the CSS animation
+        el.classList.add("flip");
+      }
+    }
+  });
+  document.querySelectorAll(".stat-value").forEach((el) => {
+    lastValue.set(el, el.textContent);
+    flipWatcher.observe(el, { childList: true, characterData: true, subtree: true });
+  });
+
+  // Magnetic "Ask Bella" pill (mouse only)
+  if (!isPhone && pill) {
+    const xTo = gsap.quickTo(pill, "x", { duration: 0.4, ease: "power3" });
+    const yTo = gsap.quickTo(pill, "y", { duration: 0.4, ease: "power3" });
+    pill.addEventListener("mousemove", (e) => {
+      const r = pill.getBoundingClientRect();
+      xTo((e.clientX - (r.left + r.width / 2)) * 0.3);
+      yTo((e.clientY - (r.top + r.height / 2)) * 0.3);
+    });
+    pill.addEventListener("mouseleave", () => { xTo(0); yTo(0); });
+  }
+
+  // Fonts and the map change sizes after load: re-measure pin distances once everything is in.
+  window.addEventListener("load", () => ScrollTrigger.refresh());
 })();
