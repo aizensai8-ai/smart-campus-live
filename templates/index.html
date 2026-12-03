@@ -37,7 +37,7 @@
     }
   </script>
   <link rel="stylesheet" href="{{ url_for('static', path='style.css') }}?v=20261203z">
-  <link rel="stylesheet" href="{{ url_for('static', path='theme.css') }}?v=20261204p4">
+  <link rel="stylesheet" href="{{ url_for('static', path='theme.css') }}?v=20261204p5">
   <link rel="stylesheet" href="{{ url_for('static', path='showcase.css') }}?v=20261203z">
   <link rel="stylesheet" href="{{ url_for('static', path='floormap.css') }}?v=20261204j">
   <link rel="stylesheet" href="{{ url_for('static', path='vendor/lenis.css') }}?v=1.3.27">
@@ -283,6 +283,7 @@
                  placeholder="Example: 5th sem internals today - buses leave at 4:30 PM">
           <button type="submit">Post</button>
         </form>
+        <p class="notice-status hidden" id="notice-status" role="status"></p>
         {% endif %}
         <ul data-lenis-prevent class="notice-list{% if not notices %} hidden{% endif %}" id="notice-list">
           {% for n in notices %}
@@ -1142,11 +1143,25 @@
       } catch (e) { /* try again next cycle */ }
     }
 
+    // Once staff logins are on, posting / removing needs a login on the Admin page: say so instead of doing nothing
+    function noticeProblem(message) {
+      const line = document.getElementById("notice-status");
+      if (!line) return;
+      line.textContent = message || "";
+      line.classList.toggle("hidden", !message);
+    }
+    async function noticeError(response) {
+      let detail = "";
+      try { detail = (await response.json()).detail; } catch (e) { /* not JSON */ }
+      noticeProblem(typeof detail === "string" && detail ? detail : "Could not change the notice.");
+    }
+
     async function deleteNotice(id) {
       try {
         const response = await fetch("/api/notices/" + encodeURIComponent(id), { method: "DELETE" });
-        if (response.ok) renderNotices((await response.json()).notices || [], IS_LOCAL);
-      } catch (e) { /* ignore */ }
+        if (response.ok) { noticeProblem(""); renderNotices((await response.json()).notices || [], IS_LOCAL); }
+        else await noticeError(response);
+      } catch (e) { noticeProblem("Could not reach the app."); }
     }
 
     if (noticeToggle && noticeForm) {
@@ -1167,9 +1182,12 @@
           if (response.ok) {
             noticeInput.value = "";
             noticeForm.classList.add("hidden");
+            noticeProblem("");
             renderNotices((await response.json()).notices || [], IS_LOCAL);
+          } else {
+            await noticeError(response);
           }
-        } catch (e) { /* ignore */ }
+        } catch (e) { noticeProblem("Could not reach the app."); }
       });
     }
     for (const btn of noticeList.querySelectorAll("[data-del]")) {

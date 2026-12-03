@@ -30,7 +30,7 @@ from urllib.parse import quote
 import uvicorn
 import segno
 from dotenv import load_dotenv
-from fastapi import FastAPI, File, HTTPException, Request, UploadFile
+from fastapi import FastAPI, File, Form, HTTPException, Request, UploadFile
 from fastapi.responses import FileResponse, Response, StreamingResponse
 from fastapi.staticfiles import StaticFiles
 from fastapi.templating import Jinja2Templates
@@ -62,6 +62,7 @@ import latest_facts                     # noqa: E402
 import notices                          # noqa: E402
 import planner                          # noqa: E402
 import rag                              # noqa: E402
+import staff                            # noqa: E402
 import tts                              # noqa: E402
 import voice                            # noqa: E402
 from detector import Zone                # noqa: E402
@@ -85,6 +86,7 @@ LIVE_CROWD = SETTINGS.get("live_crowd", True) is not False
 history.use_file(BASE_DIR / SETTINGS.get("history_file", "crowd_history.db"))
 notices.use_file(BASE_DIR / (f"notices_{THEME}.json" if THEME else "notices_campus.json"))
 latest_facts.use_file(BASE_DIR / (f"latest_facts_{THEME}.json" if THEME else "latest_facts_campus.json"))
+staff.use_file(BASE_DIR / (f"staff_accounts_{THEME}.json" if THEME else "staff_accounts_campus.json"))
 
 # Private details (camera logins, later the Gemini key) live in the .env file, which never goes to GitHub.
 # In settings.json, write them as ${NAME} and they get filled in here.
@@ -319,9 +321,8 @@ def get_notices(request: Request):
 
 @app.post("/api/notices")
 def post_notice(item: NoticeRequest, request: Request):
-    if not _is_local_request(request):
-        raise HTTPException(status_code=403, detail="Staff notices can only be posted on the laptop itself")
-    created = notices.add_notice(item.text)
+    user = _staff(request, "Staff notices")
+    created = notices.add_notice(item.text, by=user["username"] or "")
     if not created:
         raise HTTPException(status_code=400, detail="Notice text cannot be empty")
     return {"notice": created, "notices": notices.list_notices()}
@@ -329,16 +330,160 @@ def post_notice(item: NoticeRequest, request: Request):
 
 @app.delete("/api/notices/{notice_id}")
 def remove_notice(notice_id: str, request: Request):
-    if not _is_local_request(request):
-        raise HTTPException(status_code=403, detail="Staff notices can only be removed on the laptop itself")
-    if not notices.delete_notice(notice_id):
+    user = _staff(request, "Staff notices")
+    item = notices.get_notice(notice_id)
+    if not item:
         raise HTTPException(status_code=404, detail="Notice not found")
+    if user["role"] != "admin" and item.get("by") != user["username"]:
+        raise HTTPException(status_code=403, detail="Only the person who posted this notice (or the Admin) can remove it.")
+    notices.delete_notice(notice_id)
     return {"notices": notices.list_notices()}
 
 
 def _laptop_only(request: Request, what: str):
     if not _is_local_request(request):
         raise HTTPException(status_code=403, detail=f"{what} can only be used on the laptop itself")
+
+
+# ---------- staff logins and areas (staff.py) ----------
+STAFF_COOKIE = "bella_staff"
+NO_LOGINS_YET = {"username": "", "name": "This laptop (no staff logins yet)", "role": "admin", "areas": []}
+
+
+def _staff(request: Request, what: str, admin_only=False):
+    """The person doing an Admin-page action. Laptop only, as before. Once the Admin account exists, a login is
+    needed; before that ("setup mode") the laptop may do everything, exactly like before staff logins existed."""
+    _laptop_only(request, what)
+    if not staff.has_accounts():
+        return NO_LOGINS_YET
+    user = staff.user_for(request.cookies.get(STAFF_COOKIE))
+    if not user:
+        raise HTTPException(status_code=401, detail="Please log in on the Admin page first.")
+    if admin_only and user["role"] != "admin":
+        raise HTTPException(status_code=403, detail=f"{what}: only the Admin can do this.")
+    return user
+
+
+def _must_own(user, area, what="this"):
+    if not staff.can_edit(user, area):
+        owner = f'the person in charge of "{area}"' if area else "the Admin"
+        raise HTTPException(status_code=403, detail=f"Only {owner} can change {what}.")
+
+
+def _area_for_new_item(user, area):
+    """The area a new item goes into: one of the person's own areas (the Admin may pick any, or none)."""
+    area = staff.clean_area(area)
+    if user["role"] == "admin":
+        return area
+    if not area and user["areas"]:
+        area = user["areas"][0]
+    _must_own(user, area, "items in that area")
+    return area
+
+
+class LoginRequest(BaseModel):
+    username: str
+    password: str
+
+
+class AccountRequest(BaseModel):
+    username: str
+    name: str
+    role: str = "staff"
+    areas: list[str] = []
+    password: str = ""
+
+
+def _me(user):
+    return {"setup": not staff.has_accounts(), "user": user, "areas": staff.all_areas(),
+            "my_areas": staff.all_areas() if user and user["role"] == "admin" else (user or {}).get("areas", [])}
+
+
+@app.get("/api/me")
+def who_am_i(request: Request):
+    _laptop_only(request, "The Admin page")
+    if not staff.has_accounts():
+        return _me(NO_LOGINS_YET)
+    return _me(staff.user_for(request.cookies.get(STAFF_COOKIE)))
+
+
+def _logged_in(response: Response, token, user):
+    response.set_cookie(STAFF_COOKIE, token, max_age=staff.SESSION_HOURS * 3600, httponly=True, samesite="strict", path="/")
+    return _me(user)
+
+
+@app.post("/api/login")
+def staff_login(item: LoginRequest, request: Request, response: Response):
+    _laptop_only(request, "Staff login")
+    try:
+        token = staff.login(item.username, item.password)
+    except staff.TooManyTries:
+        raise HTTPException(status_code=429, detail="Too many wrong passwords for this name. Wait 5 minutes and try again.")
+    if not token:
+        raise HTTPException(status_code=401, detail="Wrong user name or password.")
+    return _logged_in(response, token, staff.user_for(token))
+
+
+@app.post("/api/logout")
+def staff_logout(request: Request, response: Response):
+    staff.logout(request.cookies.get(STAFF_COOKIE))
+    response.delete_cookie(STAFF_COOKIE, path="/")
+    return {"ok": True}
+
+
+@app.post("/api/staff/setup")
+def staff_setup(item: AccountRequest, request: Request, response: Response):
+    """The very first account: the Admin. Only while there are no accounts (the laptop is still in setup mode)."""
+    _laptop_only(request, "Staff setup")
+    if staff.has_accounts():
+        raise HTTPException(status_code=409, detail="The Admin account already exists. Log in instead.")
+    try:
+        staff.create(item.username, item.name, item.password, role="admin")
+    except ValueError as error:
+        raise HTTPException(status_code=400, detail=str(error))
+    token = staff.login(item.username, item.password)
+    print("[Staff] Admin account created: staff logins are now ON")
+    return _logged_in(response, token, staff.user_for(token))
+
+
+@app.get("/api/staff")
+def staff_accounts(request: Request):
+    _staff(request, "Staff accounts", admin_only=True)
+    return {"accounts": staff.list_accounts(), "areas": staff.all_areas()}
+
+
+@app.post("/api/staff")
+def staff_add(item: AccountRequest, request: Request):
+    _staff(request, "Staff accounts", admin_only=True)
+    try:
+        staff.create(item.username, item.name, item.password, item.role, item.areas)
+    except ValueError as error:
+        raise HTTPException(status_code=400, detail=str(error))
+    return {"accounts": staff.list_accounts(), "areas": staff.all_areas()}
+
+
+@app.put("/api/staff/{username}")
+def staff_edit(username: str, item: AccountRequest, request: Request):
+    _staff(request, "Staff accounts", admin_only=True)
+    try:
+        if not staff.update(username, item.name, item.role, item.areas, item.password or None):
+            raise HTTPException(status_code=404, detail="Account not found")
+    except ValueError as error:
+        raise HTTPException(status_code=400, detail=str(error))
+    return {"accounts": staff.list_accounts(), "areas": staff.all_areas()}
+
+
+@app.delete("/api/staff/{username}")
+def staff_remove(username: str, request: Request):
+    user = _staff(request, "Staff accounts", admin_only=True)
+    if username == user["username"]:
+        raise HTTPException(status_code=400, detail="You can't remove your own account while logged in.")
+    try:
+        if not staff.delete(username):
+            raise HTTPException(status_code=404, detail="Account not found")
+    except ValueError as error:
+        raise HTTPException(status_code=400, detail=str(error))
+    return {"accounts": staff.list_accounts(), "areas": staff.all_areas()}
 
 
 @app.get("/admin")
@@ -350,57 +495,92 @@ def admin_page(request: Request):
     })
 
 
+def _documents_with_areas():
+    status = rag.status(SETTINGS)
+    areas = rag.document_areas(SETTINGS)
+    status["documents"] = [dict(d, area="" if d.get("builtin") else areas.get(d["name"], "")) for d in status["documents"]]
+    return status
+
+
 @app.get("/api/documents")
 def list_documents(request: Request):
-    _laptop_only(request, "The documents list")
-    return rag.status(SETTINGS)
+    _staff(request, "The documents list")
+    return _documents_with_areas()
 
 
 @app.post("/api/documents")
-def upload_document(request: Request, file: UploadFile = File(...)):
-    _laptop_only(request, "Uploading documents")
+def upload_document(request: Request, file: UploadFile = File(...), area: str = Form("")):
+    user = _staff(request, "Uploading documents")
+    area = _area_for_new_item(user, area)
+    existing = rag.document_path(SETTINGS, rag.safe_name(file.filename or "") or "")
+    if existing is not None:      # replacing a document with the same name: only its owner may
+        _must_own(user, rag.document_areas(SETTINGS).get(existing.name, ""), f'"{existing.name}"')
     data = file.file.read(rag.MAX_UPLOAD_BYTES + 1)
     try:
         name = rag.save_upload(SETTINGS, file.filename, data)
     except ValueError as error:
         raise HTTPException(status_code=400, detail=str(error))
+    rag.set_document_area(SETTINGS, name, area)
     ask.clear_answer_cache()
-    print(f"[Documents] Added {name}")
-    return {"added": name, **rag.status(SETTINGS)}
+    print(f"[Documents] Added {name}" + (f" ({area})" if area else ""))
+    return {"added": name, **_documents_with_areas()}
 
 
 @app.delete("/api/documents/{name}")
 def remove_document(name: str, request: Request):
-    _laptop_only(request, "Deleting documents")
+    user = _staff(request, "Deleting documents")
+    _must_own(user, rag.document_areas(SETTINGS).get(rag.safe_name(name) or name, ""), f'"{name}"')
     if not rag.delete_document(SETTINGS, name):
         raise HTTPException(status_code=404, detail="Document not found")
+    rag.set_document_area(SETTINGS, rag.safe_name(name) or name, "")
     ask.clear_answer_cache()
-    return rag.status(SETTINGS)
+    return _documents_with_areas()
+
+
+class AreaRequest(BaseModel):
+    area: str = ""
+
+
+@app.put("/api/documents/{name}/area")
+def document_area(name: str, item: AreaRequest, request: Request):
+    """The Admin hands a document to the person in charge of an area (e.g. the bus routes file to the Bus Incharge)."""
+    _staff(request, "Document areas", admin_only=True)
+    path = rag.document_path(SETTINGS, name)
+    if path is None:
+        raise HTTPException(status_code=404, detail="Document not found")
+    rag.set_document_area(SETTINGS, path.name, staff.clean_area(item.area))
+    return _documents_with_areas()
 
 
 class FactRequest(BaseModel):
     topic: str
     text: str
+    area: str = ""
+
+
+def _fact_list():
+    return [dict(f, updated_label=latest_facts.nice_date(f.get("updated"))) for f in latest_facts.list_facts()]
 
 
 def _facts_changed():
     """A fact was added, edited or removed: read it into Bella's search now, and forget old cached answers."""
     rag.rebuild(SETTINGS, wait=True)
     ask.clear_answer_cache()
-    return {"facts": [dict(f, updated_label=latest_facts.nice_date(f.get("updated"))) for f in latest_facts.list_facts()]}
+    return {"facts": _fact_list()}
 
 
 @app.get("/api/facts")
 def get_facts(request: Request):
-    _laptop_only(request, "Latest facts")
-    return {"facts": [dict(f, updated_label=latest_facts.nice_date(f.get("updated"))) for f in latest_facts.list_facts()]}
+    _staff(request, "Latest facts")
+    return {"facts": _fact_list()}
 
 
 @app.post("/api/facts")
 def add_fact(item: FactRequest, request: Request):
-    _laptop_only(request, "Latest facts")
+    user = _staff(request, "Latest facts")
+    area = _area_for_new_item(user, item.area)
     try:
-        latest_facts.add_fact(item.topic, item.text)
+        latest_facts.add_fact(item.topic, item.text, area)
     except ValueError as error:
         raise HTTPException(status_code=400, detail=str(error))
     return _facts_changed()
@@ -408,10 +588,14 @@ def add_fact(item: FactRequest, request: Request):
 
 @app.put("/api/facts/{fact_id}")
 def edit_fact(fact_id: str, item: FactRequest, request: Request):
-    _laptop_only(request, "Latest facts")
+    user = _staff(request, "Latest facts")
+    old = latest_facts.get_fact(fact_id)
+    if not old:
+        raise HTTPException(status_code=404, detail="Fact not found")
+    _must_own(user, old.get("area", ""), f'"{old["topic"]}"')
+    area = staff.clean_area(item.area) if user["role"] == "admin" else _area_for_new_item(user, item.area or old.get("area", ""))
     try:
-        if not latest_facts.update_fact(fact_id, item.topic, item.text):
-            raise HTTPException(status_code=404, detail="Fact not found")
+        latest_facts.update_fact(fact_id, item.topic, item.text, area)
     except ValueError as error:
         raise HTTPException(status_code=400, detail=str(error))
     return _facts_changed()
@@ -419,30 +603,39 @@ def edit_fact(fact_id: str, item: FactRequest, request: Request):
 
 @app.delete("/api/facts/{fact_id}")
 def remove_fact(fact_id: str, request: Request):
-    _laptop_only(request, "Latest facts")
-    if not latest_facts.delete_fact(fact_id):
+    user = _staff(request, "Latest facts")
+    old = latest_facts.get_fact(fact_id)
+    if not old:
         raise HTTPException(status_code=404, detail="Fact not found")
+    _must_own(user, old.get("area", ""), f'"{old["topic"]}"')
+    latest_facts.delete_fact(fact_id)
     return _facts_changed()
 
 
 @app.get("/api/unanswered")
 def unanswered(request: Request):
-    _laptop_only(request, "The unanswered questions log")
+    _staff(request, "The unanswered questions log")
     return {"questions": rag.list_unanswered(SETTINGS)}
 
 
 class AnswerRequest(BaseModel):
     question: str
     answer: str
+    area: str = ""
 
 
 @app.post("/api/unanswered/answer")
 def answer_unanswered(item: AnswerRequest, request: Request):
     """The office types the answer to a question Bella could not answer: no document needed. Bella uses it from
-    the next question on (the same question, or the same question in other words)."""
-    _laptop_only(request, "Answering questions")
+    the next question on (the same question, or the same question in other words). Any staff member may answer;
+    the answer goes into one of their own areas, and only they (or the Admin) can change it later."""
+    user = _staff(request, "Answering questions")
+    area = _area_for_new_item(user, item.area)
+    old = latest_facts.find_topic(item.question)
+    if old:
+        _must_own(user, old.get("area", ""), "the saved answer to this question")
     try:
-        latest_facts.save_answer(item.question, item.answer)
+        latest_facts.save_answer(item.question, item.answer, area)
     except ValueError as error:
         raise HTTPException(status_code=400, detail=str(error))
     rag.remove_unanswered(SETTINGS, item.question)
@@ -451,7 +644,7 @@ def answer_unanswered(item: AnswerRequest, request: Request):
 
 @app.delete("/api/unanswered")
 def clear_unanswered(request: Request):
-    _laptop_only(request, "The unanswered questions log")
+    _staff(request, "Clearing the unanswered questions", admin_only=True)
     rag.clear_unanswered(SETTINGS)
     return {"questions": []}
 
@@ -472,31 +665,31 @@ def give_feedback(v: Vote):
 
 @app.get("/api/feedback")
 def feedback_totals(request: Request):
-    _laptop_only(request, "The feedback totals")
+    _staff(request, "The feedback totals")
     return feedback.totals(SETTINGS)
 
 
 @app.delete("/api/feedback")
 def feedback_clear(request: Request):
-    _laptop_only(request, "The feedback totals")
+    _staff(request, "Resetting the feedback totals", admin_only=True)
     return feedback.clear(SETTINGS)
 
 
 @app.get("/api/insights")
 def office_insights(request: Request):
-    _laptop_only(request, "Office insights")
+    _staff(request, "Office insights")
     return insights.build(rag.list_unanswered(SETTINGS))
 
 
 @app.get("/api/eval")
 def eval_status(request: Request):
-    _laptop_only(request, "The accuracy test")
+    _staff(request, "The accuracy test")
     return {"progress": evaluate.progress(), "result": evaluate.last_result()}
 
 
 @app.post("/api/eval")
 def eval_start(request: Request):
-    _laptop_only(request, "The accuracy test")
+    _staff(request, "Running the accuracy test", admin_only=True)
     # No live cameras in the test: every question is answered from the documents only, the same way each time.
     started = evaluate.start_in_background(SETTINGS, {})
     return {"started": started, "progress": evaluate.progress()}
@@ -587,14 +780,14 @@ def _buzzer_now():
 
 @app.get("/api/buzzer")
 def buzzer_settings(request: Request):
-    _laptop_only(request, "The buzzer settings")
+    _staff(request, "The buzzer settings")
     return _buzzer_now()
 
 
 @app.post("/api/buzzer")
 def buzzer_save(choice: BuzzerChoice, request: Request):
     # Saves the chosen level as the default for every Smart Wait alert (only that line of the settings file changes).
-    _laptop_only(request, "The buzzer settings")
+    _staff(request, "Changing the buzzer volume", admin_only=True)
     SETTINGS["buzzer_volume"] = esp32_alert.save_to_settings(SETTINGS_FILE, choice.volume)
     return _buzzer_now()
 
@@ -602,7 +795,7 @@ def buzzer_save(choice: BuzzerChoice, request: Request):
 @app.post("/api/buzzer/test")
 def buzzer_test(choice: BuzzerChoice, request: Request):
     # One 3-second beep at the chosen level, without saving it.
-    _laptop_only(request, "The buzzer test")
+    _staff(request, "The buzzer test", admin_only=True)
     sent = esp32_alert.trigger_smart_wait_alert(port=SETTINGS.get("esp32_port") or esp32_alert.DEFAULT_PORT,
                                                 volume=choice.volume)
     return {"status": "ok" if sent else "esp32_not_connected", "volume": esp32_alert.clamp_volume(choice.volume)}

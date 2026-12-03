@@ -5,12 +5,15 @@
   <meta name="viewport" content="width=device-width, initial-scale=1">
   <title>Documents · {{ site_name }}</title>
   <link rel="stylesheet" href="{{ url_for('static', path='style.css') }}?v=20261203z">
-  <link rel="stylesheet" href="{{ url_for('static', path='theme.css') }}?v=20261204p4">
+  <link rel="stylesheet" href="{{ url_for('static', path='theme.css') }}?v=20261204p5">
 </head>
 <body class="admin-body">
   <header class="admin-top">
     <a class="admin-back mono-label" href="/">&larr; Back to dashboard</a>
-    <span class="mono-label"><span class="status-dot"></span>Laptop only</span>
+    <span class="admin-who">
+      <span class="mono-label" id="who-label"><span class="status-dot"></span>Laptop only</span>
+      <button type="button" class="text-button" id="logout" hidden>Log out</button>
+    </span>
   </header>
 
   <main class="admin-main">
@@ -19,10 +22,40 @@
     <p class="lead">{{ assistant_name }} answers only from these documents and shows the document and page for every answer.
       Upload a PDF, TXT or MD file (max 10 MB). Everything stays on this laptop.</p>
 
+    <section class="admin-card auth-card" id="setup-card" hidden>
+      <div class="card-strip"><span class="strip-title"><span class="stop-dot">!</span>Turn on staff logins</span></div>
+      <p class="admin-hint">Right now anyone at this laptop can change everything. Create the Admin account (for you).
+        After that every staff member logs in with their own account and can change only their own areas: the Bus
+        Incharge only bus routes, an HOD only their department. You create their accounts in the last step.</p>
+      <form id="setup-form" class="fact-form auth-form">
+        <label class="fact-field">Your name <input id="setup-name" type="text" maxlength="60" required autocomplete="name"></label>
+        <label class="fact-field">User name <input id="setup-user" type="text" maxlength="30" required autocomplete="username" placeholder="e.g. admin"></label>
+        <label class="fact-field">Password (at least 8 characters) <input id="setup-pass" type="password" minlength="8" required autocomplete="new-password"></label>
+        <label class="fact-field">Password again <input id="setup-pass2" type="password" minlength="8" required autocomplete="new-password"></label>
+        <div class="buzz-row"><button type="submit" class="pill-button">Create Admin account &rarr;</button>
+          <span class="mono-label" id="setup-status" role="status"></span></div>
+      </form>
+    </section>
+
+    <section class="admin-card auth-card" id="login-card" hidden>
+      <div class="card-strip"><span class="strip-title"><span class="stop-dot">&#128274;</span>Staff login</span></div>
+      <p class="admin-hint">Log in with your own account. You can see everything {{ assistant_name }} knows, and change the
+        items in your areas. Ask the Admin if you need an account or another area.</p>
+      <form id="login-form" class="fact-form auth-form">
+        <label class="fact-field">User name <input id="login-user" type="text" maxlength="30" required autocomplete="username"></label>
+        <label class="fact-field">Password <input id="login-pass" type="password" required autocomplete="current-password"></label>
+        <div class="buzz-row"><button type="submit" class="pill-button">Log in &rarr;</button>
+          <span class="mono-label" id="login-status" role="status"></span></div>
+      </form>
+    </section>
+
+    <div id="admin-content" hidden>
+
     <section class="admin-card">
       <div class="card-strip"><span class="strip-title"><span class="stop-dot">1</span>Add a document</span></div>
       <form id="upload-form" class="upload-row">
         <input id="upload-file" type="file" accept=".pdf,.txt,.md" required>
+        <label class="area-field">Area <select id="upload-area" class="area-select"></select></label>
         <button type="submit" id="upload-button" class="pill-button">Add document &rarr;</button>
       </form>
       <p class="upload-status mono-label" id="upload-status" role="status"></p>
@@ -39,6 +72,7 @@
           <input id="fact-topic" type="text" maxlength="200" placeholder="e.g. Principal" required></label>
         <label class="fact-field">The fact
           <textarea id="fact-text" maxlength="400" rows="2" placeholder="e.g. The principal of CBIT Kolar is Dr. … (since June 2025)." required></textarea></label>
+        <label class="fact-field">Area (who is in charge of it) <select id="fact-area" class="area-select"></select></label>
         <div class="buzz-row">
           <button type="submit" class="pill-button" id="fact-save">Save fact &rarr;</button>
           <button type="button" class="text-button" id="fact-cancel" hidden>Cancel edit</button>
@@ -119,6 +153,32 @@
       </div>
       <p class="mono-label eval-when" id="buzz-status" role="status"></p>
     </section>
+
+    <section class="admin-card" id="staff-card" hidden>
+      <div class="card-strip"><span class="strip-title"><span class="stop-dot">9</span>Staff and permissions</span>
+        <span class="mono-label">Admin only</span></div>
+      <p class="admin-hint">Each staff member changes only the items in their areas (facts, documents, answers). Everyone
+        can see everything. The Admin changes everything and decides who is in charge of what. Type a new area under
+        "Other area" if it is not in the list.</p>
+      <ul class="doc-list" id="staff-list"></ul>
+      <form id="staff-form" class="fact-form">
+        <div class="staff-grid">
+          <label class="fact-field">Name <input id="staff-name" type="text" maxlength="60" required placeholder="e.g. Ravi Kumar"></label>
+          <label class="fact-field">User name <input id="staff-user" type="text" maxlength="30" required placeholder="e.g. bus.incharge" autocomplete="off"></label>
+          <label class="fact-field"><span id="staff-pass-label">Password (at least 8 characters)</span>
+            <input id="staff-pass" type="password" minlength="8" autocomplete="new-password"></label>
+          <label class="fact-field">Role <select id="staff-role" class="area-select">
+            <option value="staff">Staff (only their areas)</option><option value="admin">Admin (everything)</option></select></label>
+        </div>
+        <fieldset class="area-picks" id="staff-areas"><legend>In charge of</legend></fieldset>
+        <div class="buzz-row">
+          <button type="submit" class="pill-button" id="staff-save">Add staff member &rarr;</button>
+          <button type="button" class="text-button" id="staff-cancel" hidden>Cancel edit</button>
+        </div>
+      </form>
+      <p class="mono-label eval-when" id="staff-status" role="status"></p>
+    </section>
+    </div>
   </main>
 
   <script>
@@ -126,6 +186,33 @@
     const unansweredList = document.getElementById("unanswered-list");
     const statusLine = document.getElementById("upload-status");
     const indexState = document.getElementById("index-state");
+
+    // ---------- Who is logged in, and what they may change (the server checks every change again) ----------
+    let ME = { setup: true, user: null, areas: [], my_areas: [] };
+    const isAdmin = () => Boolean(ME.user && ME.user.role === "admin");
+    const canEdit = (area) => isAdmin() || Boolean(ME.user && area && ME.user.areas.includes(area));
+    const areaText = (area) => (area ? `Area: ${area}` : "Admin only");
+
+    function fillAreaSelect(select, selected) {
+      const options = isAdmin() ? ["", ...ME.areas] : ME.my_areas;
+      select.replaceChildren();
+      for (const a of options) {
+        const option = document.createElement("option");
+        option.value = a;
+        option.textContent = a || "No area (Admin only)";
+        select.appendChild(option);
+      }
+      if (selected !== undefined && options.includes(selected)) select.value = selected;
+    }
+
+    async function problemText(res, fallback) {
+      try {
+        const data = await res.json();
+        return typeof data.detail === "string" ? data.detail : fallback;
+      } catch (error) {
+        return fallback;
+      }
+    }
 
     function row(main, sub, actionLabel, onAction, action2Label, onAction2) {
       const li = document.createElement("li");
@@ -164,13 +251,29 @@
       docList.replaceChildren();
       for (const d of data.documents) {
         const sub = `${d.pages} page${d.pages === 1 ? "" : "s"} · ${d.chunks} passages · ${Math.max(1, Math.round(d.bytes / 1024))} KB` +
-          (d.latest ? " · edit them in step 2" : d.builtin ? " · built-in fact sheet" : "");
+          (d.builtin ? " · built-in fact sheet · Admin only" : ` · ${areaText(d.area)}`);
         if (d.latest) { docList.appendChild(row(d.title, `${d.chunks} fact${d.chunks === 1 ? "" : "s"} · edit them in step 2`)); continue; }
-        docList.appendChild(row(d.title, sub, d.builtin ? "" : "Remove", async () => {
+        const li = row(d.title, sub, !d.builtin && canEdit(d.area) ? "Remove" : "", async () => {
           if (!confirm(`Remove "${d.title}"? ${"{{ assistant_name }}"} will stop using it.`)) return;
-          await fetch(`/api/documents/${encodeURIComponent(d.name)}`, { method: "DELETE" });
+          const res = await fetch(`/api/documents/${encodeURIComponent(d.name)}`, { method: "DELETE" });
+          if (!res.ok) statusLine.textContent = await problemText(res, "Could not remove it.");
           loadDocuments();
-        }));
+        });
+        if (isAdmin() && !d.builtin) {          // the Admin hands a document to the person in charge of an area
+          const pick = document.createElement("select");
+          pick.className = "area-select";
+          pick.setAttribute("aria-label", `Area of ${d.title}`);
+          fillAreaSelect(pick, d.area || "");
+          pick.addEventListener("change", async () => {
+            const res = await fetch(`/api/documents/${encodeURIComponent(d.name)}/area`, { method: "PUT",
+              headers: { "Content-Type": "application/json" }, body: JSON.stringify({ area: pick.value }) });
+            statusLine.textContent = res.ok ? `"${d.title}" is now ${pick.value ? `in "${pick.value}"` : "Admin only"}.`
+              : await problemText(res, "Could not change the area.");
+            loadDocuments();
+          });
+          li.insertBefore(pick, li.querySelector("button"));
+        }
+        docList.appendChild(li);
       }
     }
 
@@ -222,6 +325,13 @@
       box.required = true;
       box.placeholder = "The answer as a full sentence, e.g. No, the college does not have a swimming pool.";
       box.setAttribute("aria-label", `Answer to: ${question}`);
+      const areaLabel = document.createElement("label");
+      areaLabel.className = "fact-field";
+      areaLabel.textContent = "Area (who is in charge of this answer) ";
+      const areaPick = document.createElement("select");
+      areaPick.className = "area-select";
+      fillAreaSelect(areaPick, isAdmin() ? "" : undefined);
+      areaLabel.appendChild(areaPick);
       const buttons = document.createElement("div");
       buttons.className = "buzz-row";
       const save = document.createElement("button");
@@ -237,7 +347,7 @@
       status.className = "mono-label";
       status.setAttribute("role", "status");
       buttons.append(save, cancel, status);
-      form.append(box, buttons);
+      form.append(box, areaLabel, buttons);
       formRow.appendChild(form);
       li.after(formRow);
       box.focus();
@@ -247,7 +357,7 @@
         status.textContent = "Saving…";
         try {
           const res = await fetch("/api/unanswered/answer", { method: "POST", headers: { "Content-Type": "application/json" },
-            body: JSON.stringify({ question, answer: box.value }) });
+            body: JSON.stringify({ question, answer: box.value, area: areaPick.value }) });
           const data = await res.json();
           if (!res.ok) {
             status.textContent = typeof data.detail === "string" ? data.detail : "Type the answer first.";
@@ -274,10 +384,12 @@
       statusLine.textContent = "Reading the document…";
       const form = new FormData();
       form.append("file", file);
+      form.append("area", document.getElementById("upload-area").value);
       try {
         const res = await fetch("/api/documents", { method: "POST", body: form });
         const data = await res.json();
-        statusLine.textContent = res.ok ? `Added "${data.added}". ${"{{ assistant_name }}"} can use it now.` : (data.detail || "Upload failed.");
+        statusLine.textContent = res.ok ? `Added "${data.added}". ${"{{ assistant_name }}"} can use it now.`
+          : (typeof data.detail === "string" ? data.detail : "Upload failed.");
         if (res.ok) { event.target.reset(); loadDocuments(); }
       } catch (error) {
         statusLine.textContent = "Upload failed. Is the app still running?";
@@ -290,9 +402,6 @@
       if (window.loadInsights) loadInsights();
     });
 
-    loadDocuments();
-    loadUnanswered();
-
     // ---------- Latest facts ----------
     const factForm = document.getElementById("fact-form");
     const factTopic = document.getElementById("fact-topic");
@@ -300,6 +409,7 @@
     const factSave = document.getElementById("fact-save");
     const factCancel = document.getElementById("fact-cancel");
     const factStatus = document.getElementById("fact-status");
+    const factArea = document.getElementById("fact-area");
     let editingFact = null;
 
     function stopEditing() {
@@ -307,6 +417,7 @@
       factForm.reset();
       factSave.innerHTML = "Save fact &rarr;";
       factCancel.hidden = true;
+      fillAreaSelect(factArea);
     }
 
     function showFacts(facts) {
@@ -318,19 +429,23 @@
       }
       for (const f of facts) {
         const isAnswer = f.kind === "answer";
+        const mine = canEdit(f.area);
         list.appendChild(row(isAnswer ? `${f.topic} → ${f.text}` : `${f.topic}: ${f.text}`,
-          (isAnswer ? "Office answer to a student's question · " : "") + `Updated ${f.updated_label}`, "Edit", () => {
+          (isAnswer ? "Office answer to a student's question · " : "") + `Updated ${f.updated_label} · ${areaText(f.area)}`,
+          mine ? "Edit" : "", () => {
           editingFact = f.id;
           factTopic.value = f.topic;
           factText.value = f.text;
+          fillAreaSelect(factArea, f.area || "");
           factSave.innerHTML = "Save changes &rarr;";
           factCancel.hidden = false;
           factStatus.textContent = `Editing "${f.topic}". Saving sets today's date.`;
           factTopic.focus();
-        }, "Remove", async () => {
+        }, mine ? "Remove" : "", async () => {
           if (!confirm(`Remove the fact "${f.topic}"? ${"{{ assistant_name }}"} will go back to the documents for it.`)) return;
           const res = await fetch(`/api/facts/${encodeURIComponent(f.id)}`, { method: "DELETE" });
           if (res.ok) { showFacts((await res.json()).facts); loadDocuments(); factStatus.textContent = `Removed "${f.topic}".`; }
+          else factStatus.textContent = await problemText(res, "Could not remove it.");
           if (editingFact === f.id) stopEditing();
         }));
       }
@@ -343,7 +458,7 @@
 
     factForm.addEventListener("submit", async (event) => {
       event.preventDefault();
-      const body = JSON.stringify({ topic: factTopic.value, text: factText.value });
+      const body = JSON.stringify({ topic: factTopic.value, text: factText.value, area: factArea.value });
       const topic = factTopic.value.trim();
       factSave.disabled = true;
       factStatus.textContent = "Saving…";
@@ -365,7 +480,6 @@
       factSave.disabled = false;
     });
     factCancel.addEventListener("click", () => { stopEditing(); factStatus.textContent = ""; });
-    loadFacts();
 
     // ---------- Accuracy test ----------
     const evalRun = document.getElementById("eval-run");
@@ -423,8 +537,6 @@
       pollEval();
     });
 
-    pollEval();
-
     // ---------- Thumbs up / down totals ----------
     async function loadVotes() {
       const res = await fetch("/api/feedback");
@@ -443,8 +555,6 @@
       await fetch("/api/feedback", { method: "DELETE" });
       loadVotes();
     });
-    loadVotes();
-    setInterval(loadVotes, 10000);
 
     // ---------- Office insights ----------
     async function loadInsights() {
@@ -495,7 +605,6 @@
         list.appendChild(li);
       }
     }
-    loadInsights();
     // ---------- Buzzer ----------
     const buzzVolume = document.getElementById("buzz-volume");
     const buzzStatus = document.getElementById("buzz-status");
@@ -558,7 +667,168 @@
       buzzShowSaved(b);
       buzzStatus.textContent = `Saved: every Smart Wait alert now beeps at ${b.volume}%.`;
     });
-    loadBuzzer();
+
+    // ---------- Staff and permissions (Admin only) ----------
+    const staffForm = document.getElementById("staff-form");
+    const staffStatus = document.getElementById("staff-status");
+    const staffRole = document.getElementById("staff-role");
+    let editingUser = null;
+
+    function showAreaPicks(selected) {
+      const box = document.getElementById("staff-areas");
+      box.querySelectorAll("label, input.area-other").forEach((el) => el.remove());
+      for (const area of ME.areas) {
+        const label = document.createElement("label");
+        label.className = "area-pick";
+        const tick = document.createElement("input");
+        tick.type = "checkbox";
+        tick.value = area;
+        tick.checked = selected.includes(area);
+        label.append(tick, " " + area);
+        box.appendChild(label);
+      }
+      const other = document.createElement("input");
+      other.type = "text";
+      other.className = "area-other";
+      other.maxLength = 40;
+      other.placeholder = "Other area (type a new one)";
+      box.appendChild(other);
+      box.disabled = staffRole.value === "admin";
+    }
+    staffRole.addEventListener("change", () => { document.getElementById("staff-areas").disabled = staffRole.value === "admin"; });
+
+    function stopEditingStaff() {
+      editingUser = null;
+      staffForm.reset();
+      document.getElementById("staff-user").disabled = false;
+      document.getElementById("staff-pass").required = true;
+      document.getElementById("staff-pass-label").textContent = "Password (at least 8 characters)";
+      document.getElementById("staff-save").innerHTML = "Add staff member &rarr;";
+      document.getElementById("staff-cancel").hidden = true;
+      showAreaPicks([]);
+    }
+
+    function showStaff(accounts) {
+      const list = document.getElementById("staff-list");
+      list.replaceChildren();
+      for (const a of accounts) {
+        const sub = a.role === "admin" ? "Admin · changes everything" : `Staff · in charge of: ${a.areas.join(", ")}`;
+        list.appendChild(row(`${a.name} (${a.username})`, sub, "Edit", () => {
+          editingUser = a.username;
+          document.getElementById("staff-name").value = a.name;
+          document.getElementById("staff-user").value = a.username;
+          document.getElementById("staff-user").disabled = true;
+          document.getElementById("staff-pass").value = "";
+          document.getElementById("staff-pass").required = false;
+          document.getElementById("staff-pass-label").textContent = "New password (leave empty to keep it)";
+          staffRole.value = a.role;
+          showAreaPicks(a.areas);
+          document.getElementById("staff-save").innerHTML = "Save changes &rarr;";
+          document.getElementById("staff-cancel").hidden = false;
+          staffStatus.textContent = `Editing ${a.name}.`;
+        }, a.username === ME.user.username ? "" : "Remove", async () => {
+          if (!confirm(`Remove ${a.name}'s account? Their facts and documents stay; the Admin can give them to someone else.`)) return;
+          const res = await fetch(`/api/staff/${encodeURIComponent(a.username)}`, { method: "DELETE" });
+          staffStatus.textContent = res.ok ? `Removed ${a.name}.` : await problemText(res, "Could not remove it.");
+          if (res.ok) showStaff((await res.json()).accounts);
+        }));
+      }
+    }
+
+    async function loadStaff() {
+      const res = await fetch("/api/staff");
+      if (!res.ok) return;
+      const data = await res.json();
+      ME.areas = data.areas;
+      showStaff(data.accounts);
+      showAreaPicks([]);
+    }
+
+    staffForm.addEventListener("submit", async (event) => {
+      event.preventDefault();
+      const picks = [...document.querySelectorAll("#staff-areas input[type=checkbox]:checked")].map((t) => t.value);
+      const other = document.querySelector("#staff-areas .area-other").value.trim();
+      if (other) picks.push(other);
+      const body = JSON.stringify({ username: document.getElementById("staff-user").value, name: document.getElementById("staff-name").value,
+        role: staffRole.value, areas: picks, password: document.getElementById("staff-pass").value });
+      const res = await fetch(editingUser ? `/api/staff/${encodeURIComponent(editingUser)}` : "/api/staff",
+        { method: editingUser ? "PUT" : "POST", headers: { "Content-Type": "application/json" }, body });
+      if (!res.ok) { staffStatus.textContent = await problemText(res, "Could not save."); return; }
+      const data = await res.json();
+      ME.areas = data.areas;
+      staffStatus.textContent = editingUser ? "Saved the changes." : "Added. They can log in on this page now.";
+      showStaff(data.accounts);
+      stopEditingStaff();
+      fillAreaSelect(document.getElementById("upload-area"));
+      fillAreaSelect(factArea);
+      loadDocuments();
+    });
+    document.getElementById("staff-cancel").addEventListener("click", () => { stopEditingStaff(); staffStatus.textContent = ""; });
+
+    // ---------- First visit: setup, login, or the page ----------
+    document.getElementById("setup-form").addEventListener("submit", async (event) => {
+      event.preventDefault();
+      const line = document.getElementById("setup-status");
+      if (document.getElementById("setup-pass").value !== document.getElementById("setup-pass2").value) {
+        line.textContent = "The two passwords are not the same.";
+        return;
+      }
+      const res = await fetch("/api/staff/setup", { method: "POST", headers: { "Content-Type": "application/json" },
+        body: JSON.stringify({ name: document.getElementById("setup-name").value, username: document.getElementById("setup-user").value,
+          password: document.getElementById("setup-pass").value, role: "admin" }) });
+      if (res.ok) location.reload();
+      else line.textContent = await problemText(res, "Could not create the account.");
+    });
+
+    document.getElementById("login-form").addEventListener("submit", async (event) => {
+      event.preventDefault();
+      const res = await fetch("/api/login", { method: "POST", headers: { "Content-Type": "application/json" },
+        body: JSON.stringify({ username: document.getElementById("login-user").value, password: document.getElementById("login-pass").value }) });
+      if (res.ok) location.reload();
+      else {
+        document.getElementById("login-status").textContent = await problemText(res, "Could not log in.");
+        document.getElementById("login-pass").value = "";
+      }
+    });
+
+    document.getElementById("logout").addEventListener("click", async () => {
+      await fetch("/api/logout", { method: "POST" });
+      location.reload();
+    });
+
+    async function start() {
+      const res = await fetch("/api/me");
+      if (!res.ok) return;
+      ME = await res.json();
+      const loggedIn = Boolean(ME.user);
+      document.getElementById("setup-card").hidden = !ME.setup;
+      document.getElementById("login-card").hidden = ME.setup || loggedIn;
+      document.getElementById("admin-content").hidden = !loggedIn;
+      document.getElementById("logout").hidden = ME.setup || !loggedIn;
+      const who = document.getElementById("who-label");
+      who.lastChild.textContent = ME.setup ? "Laptop only · no staff logins yet"
+        : loggedIn ? `${ME.user.name} · ${isAdmin() ? "Admin" : ME.user.areas.join(", ")}` : "Laptop only · please log in";
+      if (!loggedIn) {
+        document.getElementById("login-user").focus();
+        return;
+      }
+      for (const id of ["clear-unanswered", "eval-run", "clear-votes", "buzz-test", "buzz-save"]) {
+        document.getElementById(id).hidden = !isAdmin();          // Admin-only buttons
+      }
+      document.getElementById("staff-card").hidden = !(isAdmin() && !ME.setup);
+      fillAreaSelect(document.getElementById("upload-area"));
+      fillAreaSelect(factArea);
+      loadDocuments();
+      loadUnanswered();
+      loadFacts();
+      pollEval();
+      loadVotes();
+      setInterval(loadVotes, 10000);
+      loadInsights();
+      loadBuzzer();
+      if (!document.getElementById("staff-card").hidden) loadStaff();
+    }
+    start();
   </script>
 </body>
 </html>

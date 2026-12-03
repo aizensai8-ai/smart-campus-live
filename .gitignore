@@ -17,3 +17,5 @@ eval/last_result.json
 feedback_*.json
 backups/
 latest_facts_*.json
+staff_accounts_*.json
+document_areas_*.json

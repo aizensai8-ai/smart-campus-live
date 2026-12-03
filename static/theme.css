@@ -301,3 +301,20 @@ html.motion-on .stat, html.motion-on .panel-card { animation: none; }
 .answer-row textarea { font: inherit; padding: 8px 12px; border: 1px solid var(--line); border-radius: 10px; background: #fff; resize: vertical; width: 100%; }
 .answer-row textarea:focus { outline: 2px solid var(--accent); outline-offset: 1px; }
 .doc-list li.answer-row .buzz-row { flex-direction: row; align-items: center; margin-top: 0; }
+.notice-status { margin: 6px 0 0; font-size: 0.8rem; font-weight: 600; color: var(--high); }
+.notice-status.hidden { display: none; }
+/* Staff logins and areas (Admin page) */
+.admin-who { display: inline-flex; align-items: center; gap: 10px; }
+.auth-form { max-width: 420px; }
+.fact-field input[type="password"] { font: inherit; padding: 8px 12px; border: 1px solid var(--line); border-radius: 10px; background: #fff; }
+.area-select { font: inherit; font-size: 0.85rem; padding: 6px 10px; border: 1px solid var(--line); border-radius: 10px; background: #fff; color: var(--ink); max-width: 230px; }
+.area-field { display: inline-flex; align-items: center; gap: 8px; font-size: 0.9rem; font-weight: 600; }
+.doc-list li .area-select { flex: none; }
+.staff-grid { display: grid; grid-template-columns: repeat(auto-fit, minmax(190px, 1fr)); gap: 10px; }
+.area-picks { border: 1px solid var(--line); border-radius: 12px; padding: 10px 12px; display: flex; flex-wrap: wrap; gap: 8px 14px; }
+.area-picks legend { font-size: 0.85rem; font-weight: 600; padding: 0 4px; }
+.area-picks[disabled] { opacity: 0.45; }
+.area-pick { font-size: 0.85rem; display: inline-flex; align-items: center; gap: 4px; }
+.area-other { font: inherit; font-size: 0.85rem; padding: 5px 10px; border: 1px solid var(--line); border-radius: 10px; min-width: 220px; }
+
+.doc-list li > div:first-child { flex: 1; }

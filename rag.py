@@ -811,6 +811,34 @@ def document_path(settings, name):
     return path if path and path.is_file() else None
 
 
+# ---------- who is in charge of each document (staff areas) ----------
+
+def _areas_file(settings):
+    return BASE_DIR / f"document_areas_{theme_name(settings)}.json"
+
+
+def document_areas(settings):
+    """{file name: area}. A document with no area is the Admin's (the built-in fact sheet always is)."""
+    try:
+        data = json.loads(_areas_file(settings).read_text(encoding="utf-8")) if _areas_file(settings).exists() else {}
+    except (ValueError, OSError):
+        return {}
+    return data if isinstance(data, dict) else {}
+
+
+def set_document_area(settings, name, area):
+    with _lock:
+        data = document_areas(settings)
+        if area:
+            data[name] = area
+        else:
+            data.pop(name, None)
+        if data:
+            _areas_file(settings).write_text(json.dumps(data, indent=1, ensure_ascii=False), encoding="utf-8")
+        elif _areas_file(settings).exists():
+            _areas_file(settings).unlink()      # nothing handed to anyone: no file left behind
+
+
 # ---------- questions Bella could not answer ----------
 
 def _unanswered_file(settings):

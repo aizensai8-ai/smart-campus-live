@@ -26,6 +26,9 @@ import ask
 import latest_facts
 import notices
 import rag
+import staff  # noqa: E402
+import tempfile as _tempfile  # noqa: E402
+staff.use_file(Path(_tempfile.mkdtemp()) / "staff.json")   # never the real staff accounts: setup mode
 
 
 def must_fail(call, word):

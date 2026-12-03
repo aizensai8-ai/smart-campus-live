@@ -63,7 +63,18 @@ def list_facts():
     return sorted(items, key=lambda f: (f.get("updated", ""), f["id"]), reverse=True)
 
 
-def add_fact(topic, text):
+def get_fact(fact_id):
+    return next((f for f in list_facts() if f["id"] == fact_id), None)
+
+
+def find_topic(topic):
+    """The fact or office answer with this topic / question (any capitals), or None."""
+    key = _clean(topic, TOPIC_CHARS).lower()
+    return next((f for f in list_facts() if f["topic"].lower() == key), None)
+
+
+def add_fact(topic, text, area=""):
+    """`area`: who is in charge of this fact ("Bus routes", "CSE department"); "" = only the Admin."""
     topic, text = _check(topic, text)
     with _lock:
         items = _read_all()
@@ -71,13 +82,14 @@ def add_fact(topic, text):
             raise ValueError(f"There are already {MAX_FACTS} facts. Remove an old one first.")
         if any(f["topic"].lower() == topic.lower() for f in items):
             raise ValueError(f'There is already a fact called "{topic}". Edit that one instead.')
-        item = {"id": str(time.time_ns()), "topic": topic, "text": text, "updated": date.today().isoformat()}
+        item = {"id": str(time.time_ns()), "topic": topic, "text": text, "area": area or "",
+                "updated": date.today().isoformat()}
         items.append(item)
         _write_all(items)
     return item
 
 
-def update_fact(fact_id, topic, text):
+def update_fact(fact_id, topic, text, area=None):
     topic, text = _check(topic, text)
     with _lock:
         items = _read_all()
@@ -86,6 +98,8 @@ def update_fact(fact_id, topic, text):
         for item in items:
             if item["id"] == fact_id:
                 item.update(topic=topic, text=text, updated=date.today().isoformat())
+                if area is not None:
+                    item["area"] = area
                 _write_all(items)
                 return item
     return None
@@ -110,7 +124,7 @@ def nice_date(iso):
     return f"{d.day} {d.strftime('%b %Y')}"
 
 
-def save_answer(question, text):
+def save_answer(question, text, area=""):
     """The office answers a question Bella could not: stored as a fact whose topic is the student's question, so
     Bella's search finds it for the same question and for the same question in other words. Answering the same
     question again replaces the old answer."""
@@ -121,12 +135,13 @@ def save_answer(question, text):
         items = _read_all()
         for item in items:
             if item["topic"].lower() == question.lower():
-                item.update(text=text, kind="answer", updated=date.today().isoformat())
+                item.update(text=text, kind="answer", area=area or item.get("area", ""),
+                            updated=date.today().isoformat())
                 _write_all(items)
                 return item
         if len(items) >= MAX_FACTS:
             raise ValueError(f"There are already {MAX_FACTS} facts and answers. Remove an old one first.")
-        item = {"id": str(time.time_ns()), "topic": question, "text": text, "kind": "answer",
+        item = {"id": str(time.time_ns()), "topic": question, "text": text, "kind": "answer", "area": area or "",
                 "updated": date.today().isoformat()}
         items.append(item)
         _write_all(items)

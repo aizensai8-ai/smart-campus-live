@@ -28,6 +28,9 @@ import insights  # noqa: E402
 import detector  # noqa: E402
 import history  # noqa: E402
 import notices  # noqa: E402
+import staff  # noqa: E402
+import tempfile as _tempfile  # noqa: E402
+staff.use_file(Path(_tempfile.mkdtemp()) / "staff.json")   # never the real staff accounts: setup mode
 
 
 class FakeZone:

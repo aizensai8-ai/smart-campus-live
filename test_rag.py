@@ -21,6 +21,9 @@ dotenv.load_dotenv = lambda *args, **kwargs: False   # never read .env in tests
 import app  # noqa: E402
 import ask  # noqa: E402
 import rag  # noqa: E402
+import staff  # noqa: E402
+import tempfile as _tempfile  # noqa: E402
+staff.use_file(Path(_tempfile.mkdtemp()) / "staff.json")   # never the real staff accounts: setup mode
 from fastapi.testclient import TestClient  # noqa: E402
 
 BASE = Path(__file__).resolve().parent

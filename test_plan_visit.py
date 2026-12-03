@@ -30,6 +30,8 @@ finally:
 import ask
 import history
 import planner
+import staff
+staff.use_file(Path(tempfile.mkdtemp()) / "staff.json")   # never the real staff accounts: setup mode
 
 history.setup()  # Same as app startup: create the history table if this is a fresh copy
 

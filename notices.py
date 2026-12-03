@@ -42,7 +42,8 @@ def list_notices():
         return list(_read_all())
 
 
-def add_notice(text):
+def add_notice(text, by=""):
+    """`by`: the staff account that posted it (only that person or the Admin may remove it); "" = no logins yet."""
     clean = " ".join((text or "").split())[:200]
     if not clean:
         return None
@@ -51,11 +52,17 @@ def add_notice(text):
         "text": clean,
         "time": time.strftime("%I:%M %p").lstrip("0"),
     }
+    if by:
+        item["by"] = by
     with _lock:
         items = _read_all()
         items.insert(0, item)
         _write_all(items)
     return item
+
+
+def get_notice(notice_id):
+    return next((n for n in list_notices() if n.get("id") == notice_id), None)
 
 
 def delete_notice(notice_id):
