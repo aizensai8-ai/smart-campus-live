@@ -8,6 +8,29 @@ and how busy it **usually** is at this hour. Anyone can ask questions by typing 
 ("Is the canteen busy?") and the assistant answers using the live camera counts and the college's own documents.
 The same app becomes a hospital help desk (OPD, pharmacy, registration) by switching one settings file.
 
+## Built before the hackathon vs built during Quantum Quest 2.0
+
+Team **Closed loop** (Team ID 35), Domain 02, **PS 04: College Information Assistant using RAG**.
+The Git tag [`before-hackathon`](../../tree/before-hackathon) marks the exact state of the code before the
+hackathon started (commit `ecf12c6`, 2 Dec 2026). Every commit after it was made during Quantum Quest 2.0.
+See it yourself: `git log before-hackathon..main --oneline`
+
+**Built before the hackathon (up to tag `before-hackathon`)**
+- Live head-counts with YOLO, blurred / ghost-outline video, count history, busy/quiet levels
+- Dashboard + phone QR, Smart Wait chime, Plan My Visit, staff notices, optional ESP32 buzzer
+- Assistant "Bella": local Ollama model (Privacy mode) or Gemini (Online mode), voice in (Whisper) and out (Kokoro)
+- Answers came from a single plain-text info file, with no page citations
+- Security guard (`security.py`)
+
+**Built during Quantum Quest 2.0 (after the tag)**
+- PS 04 document assistant (`rag.py`): answers only from uploaded college documents, page-by-page search
+  (local meaning search + word search), document + page citations, "I could not find this" instead of guessing,
+  number check against the source, unanswered-question log
+- Laptop-only `/admin` page to upload/remove documents
+- Real CBIT documents (NAAC SSR, IIQA, Mandatory Disclosures, VTU 2022 regulations, CBIT web pages)
+- Staff-notice and live-camera citations; stricter refusals for topics in no document
+- New interface: live campus map, departure-board animations, privacy story (all offline, no outside requests)
+
 ## What it does
 
 - **Live head-counts** per place using a YOLO person detector.
