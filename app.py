@@ -29,7 +29,7 @@ import uvicorn
 import segno
 from dotenv import load_dotenv
 from fastapi import FastAPI, File, HTTPException, Request, UploadFile
-from fastapi.responses import Response, StreamingResponse
+from fastapi.responses import FileResponse, Response, StreamingResponse
 from fastapi.staticfiles import StaticFiles
 from fastapi.templating import Jinja2Templates
 from pydantic import BaseModel
@@ -43,6 +43,7 @@ import history                          # noqa: E402
 import kokoro_tts                       # noqa: E402
 import notices                          # noqa: E402
 import planner                          # noqa: E402
+import rag                              # noqa: E402
 import tts                              # noqa: E402
 import voice                            # noqa: E402
 from detector import Zone                # noqa: E402
@@ -82,6 +83,7 @@ async def lifespan(app):
     history.setup()                      # Make sure the history table exists before anyone asks for it
     recorder = history.Recorder(zones, save_every_seconds=int(SETTINGS.get("history_save_seconds", 60)))
     recorder.start()
+    rag.rebuild(SETTINGS)                # Read the college documents in the background
     voice.preload(SETTINGS.get("voice_model", "small"))
     kokoro_tts.preload()
     yield
@@ -291,6 +293,71 @@ def remove_notice(notice_id: str, request: Request):
     if not notices.delete_notice(notice_id):
         raise HTTPException(status_code=404, detail="Notice not found")
     return {"notices": notices.list_notices()}
+
+
+def _laptop_only(request: Request, what: str):
+    if not _is_local_request(request):
+        raise HTTPException(status_code=403, detail=f"{what} can only be used on the laptop itself")
+
+
+@app.get("/admin")
+def admin_page(request: Request):
+    _laptop_only(request, "The documents admin page")
+    return templates.TemplateResponse(request, "admin.html", {
+        "site_name": SETTINGS.get("site_name", "Smart Campus Live"),
+        "assistant_name": SETTINGS.get("assistant_name", "Bella"),
+    })
+
+
+@app.get("/api/documents")
+def list_documents(request: Request):
+    _laptop_only(request, "The documents list")
+    return rag.status(SETTINGS)
+
+
+@app.post("/api/documents")
+def upload_document(request: Request, file: UploadFile = File(...)):
+    _laptop_only(request, "Uploading documents")
+    data = file.file.read(rag.MAX_UPLOAD_BYTES + 1)
+    try:
+        name = rag.save_upload(SETTINGS, file.filename, data)
+    except ValueError as error:
+        raise HTTPException(status_code=400, detail=str(error))
+    ask.clear_answer_cache()
+    print(f"[Documents] Added {name}")
+    return {"added": name, **rag.status(SETTINGS)}
+
+
+@app.delete("/api/documents/{name}")
+def remove_document(name: str, request: Request):
+    _laptop_only(request, "Deleting documents")
+    if not rag.delete_document(SETTINGS, name):
+        raise HTTPException(status_code=404, detail="Document not found")
+    ask.clear_answer_cache()
+    return rag.status(SETTINGS)
+
+
+@app.get("/api/unanswered")
+def unanswered(request: Request):
+    _laptop_only(request, "The unanswered questions log")
+    return {"questions": rag.list_unanswered(SETTINGS)}
+
+
+@app.delete("/api/unanswered")
+def clear_unanswered(request: Request):
+    _laptop_only(request, "The unanswered questions log")
+    rag.clear_unanswered(SETTINGS)
+    return {"questions": []}
+
+
+@app.get("/documents/{name}")
+def open_document(name: str):
+    # Anyone can open a cited document (they are the college's public documents), but only from the documents folder.
+    path = rag.document_path(SETTINGS, name)
+    if path is None:
+        raise HTTPException(status_code=404, detail="Document not found")
+    media = "application/pdf" if path.suffix.lower() == ".pdf" else "text/plain; charset=utf-8"
+    return FileResponse(path, media_type=media, headers={"Content-Disposition": "inline"})
 
 
 class SpeakRequest(BaseModel):

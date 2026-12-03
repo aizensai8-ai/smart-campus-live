@@ -1,0 +1,502 @@
+"""
+rag.py - Bella's document library (RAG = "look it up first, then answer").
+
+How it works, in plain words:
+1. Every document in documents/<theme>/ (PDF, .txt or .md) plus the info file is cut into
+   small passages. Each passage remembers its document name and page number.
+2. When someone asks a question, two searches run on THIS laptop:
+     - word search (BM25): passages that share the important words of the question,
+     - meaning search: the local "nomic-embed-text" model (through Ollama) turns text into
+       numbers, so "When can I pay fees?" also finds "the fee counter opens at 10 AM".
+3. The best passages are given to the AI with their document + page, and shown as citations.
+4. If nothing relevant is found, Bella says "I could not find this" instead of guessing,
+   and the question is saved in a small log so the office can add the missing document.
+
+Nothing here talks to the internet: Ollama runs on this laptop.
+"""
+
+import hashlib
+import json
+import math
+import re
+import threading
+import time
+import urllib.request
+from pathlib import Path
+
+BASE_DIR = Path(__file__).resolve().parent
+ALLOWED_TYPES = (".pdf", ".txt", ".md")
+MAX_UPLOAD_BYTES = 10_000_000
+CHUNK_CHARS = 700                # about one paragraph or two
+EMBED_MODEL_DEFAULT = "nomic-embed-text"
+MEANING_MIN = 0.62               # below this, a passage is "not really about the question"
+WORD_MIN = 2.5                   # BM25 score needed when meaning search is not available
+NOT_FOUND = "I could not find this in the college documents. Please ask the {desk}."
+
+_STOP = set("""a an the is are was were be been am do does did of to in on at for from by with and or
+not no it its this that these those what when where which who whom why how can could should would will
+i me my we our you your he she they them there here about into than then so if as any some much many
+tell please kindly know need want get got college campus cbit bella""".split())
+_PAGE_MARK = re.compile(r"^\s*-{3,}\s*page\s+(\d+)\s*-{3,}\s*$", re.IGNORECASE)
+
+_lock = threading.Lock()
+_state = {"key": None, "chunks": [], "vectors": None, "df": {}, "avg_len": 1.0,
+          "version": 0, "building": False, "last_embed_try": 0.0, "docs": []}
+
+
+# ---------- folders and names ----------
+
+def theme_name(settings):
+    return Path(settings.get("documents_dir", "documents/campus")).name or "campus"
+
+
+def documents_dir(settings):
+    folder = BASE_DIR / settings.get("documents_dir", "documents/campus")
+    folder.mkdir(parents=True, exist_ok=True)
+    return folder
+
+
+def safe_name(name):
+    """Keeps only a plain file name (no folders) with safe characters and an allowed type."""
+    name = Path(str(name or "")).name
+    name = re.sub(r"[^A-Za-z0-9 ._()&-]", "_", name).strip(" .")
+    if not name or Path(name).suffix.lower() not in ALLOWED_TYPES or name.startswith("."):
+        return None
+    return name[:120]
+
+
+def display_name(file_name):
+    return Path(file_name).stem.replace("_", " ")
+
+
+# ---------- reading documents into pages ----------
+
+def _pdf_pages(path):
+    from pypdf import PdfReader
+    reader = PdfReader(str(path))
+    return [(i + 1, page.extract_text() or "") for i, page in enumerate(reader.pages)]
+
+
+def _text_pages(path):
+    text = path.read_text(encoding="utf-8", errors="replace")
+    pages, number, lines = [], 1, []
+    for line in text.replace("\f", "\n--- page 0 ---\n").splitlines():
+        mark = _PAGE_MARK.match(line)
+        if mark:
+            if any(l.strip() for l in lines):
+                pages.append((number, "\n".join(lines)))
+            number = int(mark.group(1)) or number + 1
+            lines = []
+        else:
+            lines.append(line)
+    if any(l.strip() for l in lines):
+        pages.append((number, "\n".join(lines)))
+    return pages
+
+
+def _is_heading(line):
+    s = line.strip()
+    if s.startswith("#"):
+        return True
+    head = s.split("(")[0].strip()
+    return bool(head) and not s.startswith("-") and head == head.upper() and any(c.isalpha() for c in head) and len(head) < 70
+
+
+def _chunks_from_page(doc, file_name, page, text, page_numbers=True):
+    """Splits one page into passages of about CHUNK_CHARS, keeping the latest heading as the section."""
+    out, section, buf = [], "", []
+
+    def flush():
+        body = "\n".join(buf).strip()
+        if len(body) > 20:
+            out.append({"doc": doc, "file": file_name, "page": page if page_numbers else None,
+                        "section": section.strip("# ").strip()[:80], "text": body})
+        buf.clear()
+
+    for line in text.splitlines():
+        if not line.strip():
+            continue
+        if _is_heading(line):
+            flush()
+            section = line
+            buf.append(line.strip("# ").strip())
+            continue
+        if sum(len(b) for b in buf) + len(line) > CHUNK_CHARS:
+            flush()
+            if section:
+                buf.append(section.strip("# ").strip())
+        buf.append(line.strip())
+    flush()
+    return out
+
+
+def _load_all(settings):
+    chunks, docs = [], []
+    info = BASE_DIR / settings.get("info_file", "campus_info.txt")
+    if info.exists():                     # Bella's original fact sheet is a document too (cited by section)
+        part = _chunks_from_page("Campus Information" if "campus" in info.stem else display_name(info.name),
+                                 None, 1, info.read_text(encoding="utf-8"), page_numbers=False)
+        chunks += part
+        docs.append({"name": info.name, "title": part[0]["doc"] if part else info.stem, "pages": 1,
+                     "chunks": len(part), "bytes": info.stat().st_size, "builtin": True})
+    for path in sorted(documents_dir(settings).iterdir()):
+        if not path.is_file() or path.suffix.lower() not in ALLOWED_TYPES:
+            continue
+        try:
+            pages = _pdf_pages(path) if path.suffix.lower() == ".pdf" else _text_pages(path)
+        except Exception as error:
+            print(f"[Documents] Could not read {path.name}: {type(error).__name__}")
+            continue
+        part = []
+        for number, text in pages:
+            part += _chunks_from_page(display_name(path.name), path.name, number, text)
+        chunks += part
+        docs.append({"name": path.name, "title": display_name(path.name), "pages": len(pages),
+                     "chunks": len(part), "bytes": path.stat().st_size, "builtin": False})
+    return chunks, docs
+
+
+# ---------- word search (BM25) ----------
+
+def _words(text):
+    out = []
+    for w in re.findall(r"[a-z0-9]+", (text or "").lower()):
+        if w in _STOP or len(w) < 2:
+            continue
+        if len(w) > 4 and w.endswith("ies"):
+            w = w[:-3] + "y"
+        elif len(w) > 3 and w.endswith("s") and not w.endswith("ss"):
+            w = w[:-1]
+        out.append(w)
+    return out
+
+
+def _bm25_scores(query_words, chunks, df, avg_len):
+    n, k1, b = max(len(chunks), 1), 1.4, 0.75
+    scores = []
+    for chunk in chunks:
+        words = chunk["_words"]
+        length = len(words) or 1
+        score = 0.0
+        for w in set(query_words):
+            tf = words.count(w)
+            if not tf:
+                continue
+            idf = math.log(1 + (n - df.get(w, 0) + 0.5) / (df.get(w, 0) + 0.5))
+            score += idf * tf * (k1 + 1) / (tf + k1 * (1 - b + b * length / avg_len))
+        scores.append(score)
+    return scores
+
+
+# ---------- meaning search (local embeddings through Ollama) ----------
+
+def _embed(texts, settings, kind):
+    prefix = "search_query: " if kind == "query" else "search_document: "
+    body = json.dumps({"model": settings.get("embed_model", EMBED_MODEL_DEFAULT),
+                       "input": [prefix + t[:2000] for t in texts]}).encode("utf-8")
+    request = urllib.request.Request(settings.get("ollama_url", "http://127.0.0.1:11434") + "/api/embed",
+                                     data=body, headers={"Content-Type": "application/json"})
+    with urllib.request.urlopen(request, timeout=60) as response:
+        return json.loads(response.read())["embeddings"]
+
+
+def _normalise(vec):
+    size = math.sqrt(sum(x * x for x in vec)) or 1.0
+    return [x / size for x in vec]
+
+
+def _cache_file(settings):
+    return BASE_DIR / f"rag_cache_{theme_name(settings)}.json"
+
+
+def _vectors_for(chunks, settings):
+    """Embeds passages, re-using saved numbers for passages that did not change."""
+    path = _cache_file(settings)
+    try:
+        saved = json.loads(path.read_text(encoding="utf-8")) if path.exists() else {}
+    except (ValueError, OSError):
+        saved = {}
+    keys = [hashlib.sha1(c["text"].encode("utf-8")).hexdigest() for c in chunks]
+    missing = [i for i, k in enumerate(keys) if k not in saved]
+    for start in range(0, len(missing), 16):
+        batch = missing[start:start + 16]
+        for i, vec in zip(batch, _embed([chunks[i]["text"] for i in batch], settings, "doc")):
+            saved[keys[i]] = _normalise(vec)
+    try:
+        path.write_text(json.dumps({k: saved[k] for k in keys}), encoding="utf-8")
+    except OSError:
+        pass
+    return [saved[k] for k in keys]
+
+
+# ---------- building the index ----------
+
+def _settings_key(settings):
+    return (settings.get("documents_dir", "documents/campus"), settings.get("info_file", ""))
+
+
+def rebuild(settings, wait=False):
+    """(Re)reads every document. Runs in the background unless wait=True."""
+    def work():
+        try:
+            chunks, docs = _load_all(settings)
+            df = {}
+            for c in chunks:
+                c["_words"] = _words(c["section"] + " " + c["doc"] + " " + c["text"])
+                for w in set(c["_words"]):
+                    df[w] = df.get(w, 0) + 1
+            avg_len = sum(len(c["_words"]) for c in chunks) / max(len(chunks), 1)
+            with _lock:                                  # word search works right away
+                _state.update(key=_settings_key(settings), chunks=chunks, df=df, avg_len=avg_len or 1.0,
+                              docs=docs, vectors=None, version=_state["version"] + 1,
+                              last_embed_try=time.monotonic())
+            try:
+                vectors = _vectors_for(chunks, settings)
+                with _lock:
+                    if _state["chunks"] is chunks:
+                        _state["vectors"] = vectors
+                print(f"[Documents] Ready: {len(docs)} documents, {len(chunks)} passages, meaning search ON")
+            except Exception as error:
+                print(f"[Documents] Ready: {len(docs)} documents, {len(chunks)} passages, "
+                      f"meaning search OFF ({type(error).__name__}) - is Ollama running?")
+        finally:
+            with _lock:
+                _state["building"] = False
+
+    with _lock:
+        if _state["building"] and not wait:
+            return
+        _state["building"] = True
+    if wait:
+        work()
+    else:
+        threading.Thread(target=work, name="rag-index", daemon=True).start()
+
+
+def _ensure(settings):
+    with _lock:
+        stale = _state["key"] != _settings_key(settings)
+        retry_vectors = (_state["vectors"] is None and _state["chunks"] and not _state["building"]
+                         and time.monotonic() - _state["last_embed_try"] > 60)
+    if stale:
+        rebuild(settings, wait=True)
+    elif retry_vectors:
+        rebuild(settings)
+
+
+def version():
+    return _state["version"]
+
+
+def status(settings):
+    _ensure(settings)
+    with _lock:
+        return {"documents": list(_state["docs"]), "passages": len(_state["chunks"]),
+                "meaning_search": _state["vectors"] is not None, "building": _state["building"]}
+
+
+# ---------- searching ----------
+
+def search(question, settings, k=4):
+    """Returns (found, hits). Each hit: {"score", "doc", "file", "page", "section", "text"}."""
+    _ensure(settings)
+    with _lock:
+        chunks, vectors, df, avg_len = _state["chunks"], _state["vectors"], _state["df"], _state["avg_len"]
+    if not chunks:
+        return False, []
+    q_words = _words(question)
+    word_scores = _bm25_scores(q_words, chunks, df, avg_len)
+    best_word = max(word_scores) if word_scores else 0.0
+
+    meaning = None
+    if vectors is not None:
+        try:
+            q_vec = _normalise(_embed([question], settings, "query")[0])
+            meaning = [sum(a * b for a, b in zip(q_vec, v)) for v in vectors]
+        except Exception:
+            meaning = None
+
+    combined = []
+    for i, chunk in enumerate(chunks):
+        w = word_scores[i] / best_word if best_word > 0 else 0.0
+        score = (0.65 * meaning[i] + 0.35 * w) if meaning is not None else w
+        combined.append((score, i))
+    combined.sort(reverse=True)
+
+    if meaning is not None:
+        best_meaning = max(meaning)
+        found = best_meaning >= MEANING_MIN or (best_meaning >= MEANING_MIN - 0.07 and best_word >= WORD_MIN)
+    else:
+        found = best_word >= WORD_MIN
+    if not found:
+        return False, []
+
+    top = combined[0][0]
+    hits = []
+    for score, i in combined[:k]:
+        if hits and score < top * 0.75:         # keep only passages close to the best one
+            break
+        c = chunks[i]
+        hits.append({"score": round(score, 3), "doc": c["doc"], "file": c["file"], "page": c["page"],
+                     "section": c["section"], "text": c["text"]})
+    return True, hits
+
+
+def facts_text(hits):
+    """The passages as the AI sees them, each labelled with where it came from."""
+    return "\n\n".join(f"[{n}] ({cite_label(h)})\n{h['text']}" for n, h in enumerate(hits, 1))
+
+
+def cite_label(hit):
+    where = f"page {hit['page']}" if hit.get("page") else (hit.get("section") or "").title()
+    return f"{hit['doc']}, {where}" if where else hit["doc"]
+
+
+def citations(hits, answer_text):
+    """Picks the passages the answer actually used (shared words), best first, max 3, no duplicates."""
+    answer_words = set(_words(answer_text))
+    scored = [(len(answer_words & set(_words(h["text"]))), -n, h) for n, h in enumerate(hits)]
+    best = max(s[0] for s in scored) if scored else 0
+    ranked = [s for s in sorted(scored, key=lambda s: (-s[0], -s[1])) if s[0] >= max(2, best * 0.6)]
+    if not ranked and hits:
+        ranked = [scored[0]]
+    picked, seen = [], set()
+    for _, _, h in ranked:
+        key = (h["doc"], h["page"], h["section"])
+        if key in seen:
+            continue
+        seen.add(key)
+        item = {"doc": h["doc"], "page": h["page"], "section": h["section"].title() if not h["page"] else "",
+                "label": cite_label(h), "snippet": h["text"][:280]}
+        if h.get("file"):
+            item["url"] = f"/documents/{h['file']}" + (f"#page={h['page']}" if h["file"].lower().endswith(".pdf") else "")
+        picked.append(item)
+        if len(picked) == 3:
+            break
+    return picked
+
+
+def is_not_found(text):
+    low = (text or "").lower()
+    return any(p in low for p in ("could not find", "couldn't find", "do not know", "don't know",
+                                  "not mentioned", "not in the documents", "no information", "not listed",
+                                  "not provided", "in the facts", "facts or notices", "not available in"))
+
+
+def best_hits(hits, keep=0.85, limit=2):
+    """For the small on-laptop AI: only the passages nearly as good as the best one (less to get confused by)."""
+    if not hits:
+        return []
+    top = hits[0]["score"]
+    return [h for h in hits if h["score"] >= top * keep][:limit]
+
+
+_NUMBER = re.compile(r"\d+(?:[:.]\d+)?")
+
+
+def _number_set(text):
+    found = set()
+    for n in _NUMBER.findall(text or ""):
+        found.add(n)
+        found.add(re.split(r"[:.]", n)[0])        # "10:00" also allows "10"
+        if n.endswith(":00") or n.endswith(".00"):
+            found.add(n[:-3])
+    return found
+
+
+def unsupported_numbers(answer_text, context_text):
+    """Numbers or times in the answer that appear nowhere in what the AI was given (= invented)."""
+    allowed = _number_set(context_text)
+    return [n for n in _NUMBER.findall(answer_text or "") if n not in allowed]
+
+
+def quoted_answer(question, hits):
+    """Safe fallback: the 1-2 lines from the best passage that best match the question, word for word."""
+    if not hits:
+        return ""
+    q_words = set(_words(question))
+    lines = [l.strip(" -•\t") for l in hits[0]["text"].splitlines()[1:] if len(l.strip()) > 3]
+    lines = lines or [hits[0]["text"].strip()]
+    ranked = sorted(lines, key=lambda l: -len(q_words & set(_words(l))))
+    picked = [l for l in ranked[:2] if q_words & set(_words(l))] or ranked[:1]
+    return " ".join(l if l.endswith((".", "?", "!")) else l + "." for l in picked)
+
+
+# ---------- documents admin ----------
+
+def save_upload(settings, name, data):
+    name = safe_name(name)
+    if not name:
+        raise ValueError("Only PDF, TXT or MD files are allowed.")
+    if not data or len(data) > MAX_UPLOAD_BYTES:
+        raise ValueError("File is empty or larger than 10 MB.")
+    if name.lower().endswith(".pdf"):
+        if not data.startswith(b"%PDF"):
+            raise ValueError("This is not a real PDF file.")
+        import io
+        from pypdf import PdfReader
+        try:
+            if not PdfReader(io.BytesIO(data)).pages:
+                raise ValueError("The PDF has no pages.")
+        except ValueError:
+            raise
+        except Exception:
+            raise ValueError("The PDF could not be read.")
+    else:
+        try:
+            data.decode("utf-8")
+        except UnicodeDecodeError:
+            raise ValueError("Text files must be UTF-8.")
+    (documents_dir(settings) / name).write_bytes(data)
+    rebuild(settings, wait=True)
+    return name
+
+
+def delete_document(settings, name):
+    name = safe_name(name)
+    path = documents_dir(settings) / name if name else None
+    if not path or not path.is_file():
+        return False
+    path.unlink()
+    rebuild(settings, wait=True)
+    return True
+
+
+def document_path(settings, name):
+    name = safe_name(name)
+    path = documents_dir(settings) / name if name else None
+    return path if path and path.is_file() else None
+
+
+# ---------- questions Bella could not answer ----------
+
+def _unanswered_file(settings):
+    return BASE_DIR / f"unanswered_{theme_name(settings)}.json"
+
+
+def log_unanswered(settings, question):
+    path = _unanswered_file(settings)
+    with _lock:
+        try:
+            items = json.loads(path.read_text(encoding="utf-8")) if path.exists() else []
+        except (ValueError, OSError):
+            items = []
+        items.insert(0, {"question": " ".join(question.split())[:300], "time": time.strftime("%d %b %I:%M %p")})
+        try:
+            path.write_text(json.dumps(items[:200], ensure_ascii=False, indent=1), encoding="utf-8")
+        except OSError:
+            pass
+
+
+def list_unanswered(settings):
+    path = _unanswered_file(settings)
+    try:
+        return json.loads(path.read_text(encoding="utf-8")) if path.exists() else []
+    except (ValueError, OSError):
+        return []
+
+
+def clear_unanswered(settings):
+    path = _unanswered_file(settings)
+    if path.exists():
+        path.unlink()

@@ -5,7 +5,7 @@ A live crowd monitor plus an AI help desk that runs on one laptop.
 Cameras (the laptop webcam and any old phone) count how many people are in each place,
 like the library or the canteen. A web dashboard shows how crowded each place is **right now**
 and how busy it **usually** is at this hour. Anyone can ask questions by typing or by voice
-("Is the canteen busy?") and the assistant answers using the live camera counts.
+("Is the canteen busy?") and the assistant answers using the live camera counts and the college's own documents.
 The same app becomes a hospital help desk (OPD, pharmacy, registration) by switching one settings file.
 
 ## What it does
@@ -13,6 +13,12 @@ The same app becomes a hospital help desk (OPD, pharmacy, registration) by switc
 - **Live head-counts** per place using a YOLO person detector.
 - **Busy / quiet levels** and a "usually quietest / busiest" hint from saved count history.
 - **Ask the help desk** by text or voice; it answers from the live counts plus a plain-text info file.
+- **College document assistant (RAG)**: the assistant answers **only** from documents the college uploads
+  (PDF, TXT or MD), shows the **document name and page** for every answer, and says
+  "I could not find this in the college documents" instead of guessing. Numbers and times in an answer are
+  checked against the document; if the AI made one up, the exact sentence from the document is shown instead.
+- **Documents admin page** at `/admin` (laptop only): upload or remove documents, and see the questions
+  the assistant could not answer, so the office knows which document to add next.
 - **Plan my visit**: give a list of places and it suggests an order with estimated waits.
 - **Smart Wait**: get a chime when a place you are waiting for becomes quiet.
 - **Phone QR code** so visitors on the same Wi-Fi can open the dashboard on their phones.
@@ -25,13 +31,16 @@ The same app becomes a hospital help desk (OPD, pharmacy, registration) by switc
 | Camera video | Processed in memory on the laptop. People are pixel-blurred or shown as green "ghost" outlines. **Never saved, never sent.** | Same — video never leaves the laptop. |
 | What is stored | Only head-counts with a time, in a local SQLite file. | Same. |
 | Voice questions | Turned into text on the laptop (Whisper). Audio is never saved or sent. | Same. |
-| Help-desk AI | Small local model through Ollama. Nothing leaves the laptop. | The **question text, live head-counts, the info file text and staff notices** are sent to Google Gemini. |
+| Help-desk AI | Small local model through Ollama. Nothing leaves the laptop. | The **question text, live head-counts, the matching document passages, the info file text and staff notices** are sent to Google Gemini. |
+| College documents | Read, split into passages and searched on the laptop (Ollama `nomic-embed-text`). | Same; only the few passages that match a question are sent with it. |
 | Read-aloud voice | Kokoro, on the laptop. | The **answer text** is sent to Gemini text-to-speech. |
 
 Other privacy details:
 - Phones that open the dashboard only ever see ghost outlines, never the real camera picture.
 - Changing Privacy mode, posting notices, the QR code and the ESP32 alert only work on the laptop itself.
 - Online mode falls back to the local model automatically if Gemini is offline or rate-limited.
+- The dashboard's fonts, GSAP and Lenis files are stored in `static/`, so the page itself never contacts
+  an outside server (no font CDN, no analytics).
 - Hugging Face and ONNX Runtime telemetry are switched off in the code; YOLO's is switched off in install step 4.
 - Note: Google's free Gemini tier may use prompts to improve its products. Use Privacy mode for anything sensitive.
 
@@ -74,7 +83,10 @@ Run these in **Command Prompt** inside the project folder.
 5. **Ollama** (local AI): install it from https://ollama.com, then:
    ```
    ollama pull qwen3.5:0.8b
+   ollama pull nomic-embed-text
    ```
+   `nomic-embed-text` is a small local model used to search the college documents by meaning.
+   Without it, document search still works using word matching.
    Use local models only. You do not need to sign in, and keep "Expose Ollama to the network" off.
 6. **Kokoro voice files**: download `kokoro-v1.0.onnx` and `voices-v1.0.bin` from the
    [kokoro-onnx model files release](https://github.com/thewh1teagle/kokoro-onnx/releases/tag/model-files-v1.0)
@@ -110,18 +122,28 @@ Press `Ctrl + C` to stop. Only one copy can run at a time (it uses the camera an
 
 To make your own theme, copy a settings file and an info file and change the places, wording and facts.
 
+### College documents
+
+Put PDF, TXT or MD files in `documents/campus` (hospital mode: `documents/hospital`), or upload them at
+http://localhost:8000/admin on the laptop. The three files in `documents/campus` are clearly marked **SAMPLE**;
+replace them with your college's real rules. In a text file, write `--- page 2 ---` to start a new page so
+citations show the right page number.
+
 ## Tests
 
 ```
 python test_public_limits.py
 python test_plan_visit.py
+python test_rag.py
 ```
-Both run in a few seconds with no cameras, no AI and no internet.
+All three run in a few seconds with no cameras and no internet. `test_rag.py` uses a fake AI, so it does not need Ollama.
 
 ## Honest limitations
 
 - Counts are estimates. Crowded scenes, people hiding behind others, bad lighting or odd camera angles cause miscounts.
 - The small local AI (0.8B parameters) is fast and private, but it can mix up facts. Keep the info file short and clear.
+  The number check catches invented numbers and times, not every wrong word, so the citation is there to verify.
+- Scanned PDFs (photos of pages) have no text to read; use PDFs with real text, or TXT files.
 - Phone cameras over Wi-Fi can lag or drop out; the dashboard then marks that place as offline.
 - History is only as good as the hours the app was actually running.
 - Wait times are simple estimates (people × minutes per person), not real queue measurements.
@@ -132,3 +154,8 @@ Both run in a few seconds with no cameras, no AI and no internet.
 ## License
 
 MIT — see [LICENSE](LICENSE).
+
+Third-party files shipped in `static/`:
+- Fonts Archivo, Space Grotesk and JetBrains Mono (from Fontsource) — SIL Open Font License 1.1, see `static/fonts/OFL.txt`.
+- GSAP 3.15.1 with ScrollTrigger and SplitText — GSAP Standard "no charge" licence, see `static/vendor/LICENSE-gsap.txt`.
+- Lenis 1.3.27 — MIT, see `static/vendor/LICENSE-lenis.txt`.

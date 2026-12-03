@@ -4,6 +4,8 @@
   "assistant_name": "Bella",
   "ask_example": "Is the library busy right now?",
   "info_file": "campus_info.txt",
+  "documents_dir": "documents/campus",
+  "embed_model": "nomic-embed-text",
   "history_file": "crowd_history.db",
   "model": "yolo26n.pt",
   "confidence": 0.5,

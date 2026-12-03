@@ -6,3 +6,5 @@ crowd_history.db*
 *.db*
 models/
 notices_*.json
+rag_cache_*.json
+unanswered_*.json

@@ -22,6 +22,7 @@ from pathlib import Path
 import history
 import notices
 import planner
+import rag
 
 BASE_DIR = Path(__file__).resolve().parent
 
@@ -255,7 +256,8 @@ def _mentions_zone(question, zones):
     return False
 
 
-def _build_prompt(question, zones, settings, campus_info, detected_watch=None, notice_first=False, is_local=False):
+def _build_prompt(question, zones, settings, campus_info, detected_watch=None, notice_first=False, is_local=False,
+                  crowd=True):
     assistant_name = settings.get("assistant_name", "Bella")
     site_name = settings.get("site_name", "Smart Campus Live")
     desk = "reception" if "hospital" in site_name.lower() else "front office"
@@ -268,12 +270,15 @@ def _build_prompt(question, zones, settings, campus_info, detected_watch=None, n
         alert_rule = (f'- If asked "is X busy?", give the live count and usual quietest hour. '
                       f'If asked to be alerted when quiet, start reply with [ALERT:zone_id] from ({zone_ids}).')
 
-    notices_block = f"Today's live staff notices:\n{notices.prompt_text()}"
-    include_crowd = (not notice_first) or _mentions_zone(question, zones)
+    related_notices = notice_first or _notice_overlaps(question)
+    notices_block = f"Today's live staff notices:\n{notices.prompt_text() if related_notices else 'None related'}"
+    include_crowd = crowd and ((not notice_first) or _mentions_zone(question, zones))
     crowd_text = live_crowd_text(zones) if include_crowd else "None"
 
     if is_local:
         return f"""You are {assistant_name}, the help desk for {site_name}.
+
+QUESTION TO ANSWER: {question}
 
 LIVE CROWD NUMBERS (right now):
 {crowd_text}
@@ -283,9 +288,9 @@ FACTS & NOTICES:
 {campus_info}
 
 RULES (follow strictly):
-1. Answer ONLY using the LIVE CROWD NUMBERS and FACTS & NOTICES above.
-2. If the answer is NOT in the facts above, say: "I do not know, please ask the {desk}."
-3. NEVER guess, invent, or say "check online" or "visit the website".
+1. Answer ONLY using the LIVE CROWD NUMBERS and FACTS & NOTICES above. Facts are numbered passages from college documents.
+2. If the answer is NOT in the facts above, say exactly: "I could not find this in the college documents. Please ask the {desk}."
+3. NEVER guess, invent, or say "check online" or "visit the website". Copy numbers and times exactly; never add any that are not in the facts.
 4. For medical emergencies, tell them to go to Emergency or call 108 / 112 immediately.
 {alert_rule}
 5. Reply in 1 or 2 short English sentences. Do not mention your name unless asked.
@@ -300,7 +305,7 @@ Answer:"""
 {context_block}
 
 Rules (follow strictly):
-1. Answer ONLY from Live crowd, Today's live staff notices, and Facts above. If missing, say you do not know and suggest asking the {desk}. Never guess or say "check online".
+1. Answer ONLY from Live crowd, Today's live staff notices, and Facts above (numbered passages from college documents). If the answer is missing, say exactly: "I could not find this in the college documents. Please ask the {desk}." Never guess or say "check online".
 2. Permanent notices override Facts. Temporary notices apply only to that day.
 3. For medical emergencies, tell them to go to Emergency or call 108 / 112 immediately.
 {alert_rule}
@@ -342,6 +347,16 @@ def _notice_tokens(text):
         if len(tok) >= 4 and tok.endswith("s"):
             expanded.add(tok[:-1])
     return expanded
+
+
+def _notice_overlaps(question):
+    """True when the question shares a real word with any staff notice (so unrelated notices stay out)."""
+    items = notices.list_notices()
+    if not items:
+        return False
+    q_tokens = _notice_tokens(question)
+    notice_tokens = _notice_tokens(" ".join(item.get("text", "") for item in items))
+    return any(len(w) >= 3 and w not in NOTICE_IGNORE_WORDS and w in notice_tokens for w in q_tokens)
 
 
 def _asks_about_today_notice(question):
@@ -521,10 +536,36 @@ def _answer_plan(question, zones, settings, matched_places, privacy_mode=True, k
     return out
 
 
+CROWD_WORDS = ("busy", "crowd", "crowded", "quiet", "rush", "queue", "line", "wait", "waiting", "people",
+               "empty", "free seat", "seats", "packed", "full right now", "least", "less crowded")
+GREETINGS = ("hi", "hello", "hey", "hai", "namaste", "namaskara", "thanks", "thank you", "good morning",
+             "good afternoon", "good evening", "ok", "okay", "bye")
+
+
+def _asks_about_crowd(question):
+    low = (question or "").lower()
+    return any(re.search(rf"\b{re.escape(w)}\b", low) for w in CROWD_WORDS)
+
+
+def _desk(settings):
+    return "reception" if "hospital" in settings.get("site_name", "").lower() else "front office"
+
+
+def _not_found_answer(question, settings):
+    low = re.sub(r"[^a-z ]", "", (question or "").lower()).strip()
+    if low in GREETINGS:
+        name = settings.get("assistant_name", "Bella")
+        return {"answer": f"Hi! I'm {name}. Ask me about admissions, exams, fees, placements, "
+                          f"or how busy a place is right now.", "source": "rules", "citations": []}
+    rag.log_unanswered(settings, question)
+    return {"answer": rag.NOT_FOUND.format(desk=_desk(settings)), "source": "documents", "citations": [],
+            "not_found": True}
+
+
 def _status_cache_key(question, zones, settings):
     normalized_q = " ".join((question or "").lower().split())
     privacy_mode = bool(settings.get("privacy_mode", True))
-    site_key = (settings.get("site_name", ""), settings.get("info_file", ""), privacy_mode)
+    site_key = (settings.get("site_name", ""), settings.get("info_file", ""), privacy_mode, rag.version())
     notices_sig = tuple((n.get("id"), n.get("text")) for n in notices.list_notices())
     counts_sig = tuple(
         (zid, bool(s.get("online")), int(s.get("count", 0)))
@@ -575,14 +616,27 @@ def answer(question, zones, settings):
                 leader_event = None
 
     try:
-        full_path = info_file(settings)
         notice_first = _asks_about_today_notice(question)
-        local_info = "" if notice_first else relevant_info(question, settings)
-        online_info = full_path.read_text(encoding="utf-8") if full_path.exists() else "(no information file)"
+        crowd_question = bool(detected_watch) or _mentions_zone(question, zones) or _asks_about_crowd(question)
+        found, hits = (False, []) if notice_first else rag.search(question, settings)
 
-        online_prompt = _build_prompt(question, zones, settings, online_info, detected_watch, False, is_local=False)
-        local_prompt = _build_prompt(question, zones, settings, local_info, detected_watch, notice_first, is_local=True)
+        if not found and not notice_first and not crowd_question:
+            # Nothing in the documents matches: say so instead of letting the AI guess.
+            out = _not_found_answer(question, settings)
+            with _cache_lock:
+                _answer_cache[cache_key] = (time.monotonic() + ANSWER_CACHE_TTL_SECONDS, dict(out))
+            return out
+
+        doc_facts = rag.facts_text(hits) if hits else "(no matching document passages)"
+        local_hits = rag.best_hits(hits)
+        local_info = "" if notice_first else (rag.facts_text(local_hits) if local_hits else doc_facts)
+        use_crowd = crowd_question or not hits
+        online_prompt = _build_prompt(question, zones, settings, doc_facts, detected_watch, False, is_local=False,
+                                      crowd=use_crowd)
+        local_prompt = _build_prompt(question, zones, settings, local_info, detected_watch, notice_first, is_local=True,
+                                     crowd=use_crowd)
         text, source, note = _run_ai_prompt(online_prompt, local_prompt, privacy_mode, key, settings)
+        given = (online_prompt if source == "gemini" else local_prompt) or ""
 
         text, watch_zone = _extract_watch_zone(text, detected_watch, zones)
         if not text and watch_zone:
@@ -593,7 +647,20 @@ def answer(question, zones, settings):
             text = f"Sorry, {reason}. Live crowd right now:\n" + live_crowd_text(zones)
             source = "offline"
 
-        out = {"answer": text, "source": source}
+        cites = []
+        if source in ("local", "gemini") and rag.is_not_found(text) and not watch_zone:
+            text = rag.NOT_FOUND.format(desk=_desk(settings))
+            rag.log_unanswered(settings, question)
+        elif source in ("local", "gemini"):
+            if hits and rag.unsupported_numbers(text, given):
+                # The AI wrote a number or time that is not in the documents: quote the document instead.
+                print(f"[Bella] Number check failed, quoting the document instead: {rag.unsupported_numbers(text, given)}")
+                text = rag.quoted_answer(question, hits)
+                note = "Quoted word for word from the document, so no detail is made up."
+            cites = rag.citations(hits, text) if hits else []
+            if crowd_question and _mentions_zone(text, zones):
+                cites.append({"label": "Live camera count, " + time.strftime("%I:%M %p").lstrip("0"), "live": True})
+        out = {"answer": text, "source": source, "citations": cites}
         if note:
             out["note"] = note
         if watch_zone:

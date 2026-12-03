@@ -7,16 +7,19 @@
   'Where is the pharmacy?',
   'Tell me when OPD is quiet'
 ] if is_hosp else [
+  'How much attendance do I need to write exams?',
+  'How do I apply for a scholarship?',
+  'Which companies come for placements?',
   'Is the Library busy right now?',
-  'Why is the bus late today?',
-  'Where is the stationery shop?',
   'Tell me when Library is quiet'
 ] %}
 <head>
   <meta charset="utf-8">
   <meta name="viewport" content="width=device-width, initial-scale=1">
   <title>{{ site_name }}</title>
-  <link rel="stylesheet" href="{{ url_for('static', path='style.css') }}?v=20261129n">
+  <link rel="stylesheet" href="{{ url_for('static', path='style.css') }}?v=20261203u">
+  <link rel="stylesheet" href="{{ url_for('static', path='theme.css') }}?v=20261203u">
+  <link rel="stylesheet" href="{{ url_for('static', path='vendor/lenis.css') }}?v=1.3.27">
 </head>
 <body class="{{ 'is-private' if privacy_mode else '' }}{{ ' is-ghost' if ghost_view else '' }}">
   <div class="ambient-bg" aria-hidden="true">
@@ -56,6 +59,7 @@
           </svg>
           <span>Phone QR</span>
         </button>
+        <a href="/admin" class="privacy-switch admin-link" title="Add or remove the documents {{ assistant_name }} answers from (this laptop only)">Documents</a>
         {% endif %}
         <div class="clock" id="clock">--:--:--</div>
       </div>
@@ -72,7 +76,15 @@
       </div>
     </div>
 
+    <!-- Hero: one big headline -->
+    <section class="hero" aria-label="About this dashboard">
+      <p class="section-tag">00 / {{ "HOSPITAL" if is_hosp else "CAMPUS" }} LIVE</p>
+      <h1 class="display-title">{{ tagline }}.</h1>
+      <p class="lead">Live crowd numbers from cameras that count people on this laptop, and {{ assistant_name }}, who answers only from {{ "hospital" if is_hosp else "college" }} documents and shows the document and page for every answer.</p>
+    </section>
+
     <!-- Top 4-column Bento KPI strip -->
+    <p class="section-tag">01 / LIVE NUMBERS</p>
     <section class="summary">
       <div class="stat">
         <div class="stat-top">
@@ -131,8 +143,9 @@
     <div class="wait-bar hidden" id="smart-wait-list"></div>
 
     <!-- Command Row: Ask Bella AI Console + Live Staff Dispatch side-by-side -->
+    <p class="section-tag">02 / ASK {{ assistant_name|upper }}</p>
     <div class="command-row">
-      <section class="ask panel-card">
+      <section class="ask panel-card" id="ask">
         <div class="panel-head">
           <div class="panel-title-wrap">
             <span class="bella-badge"></span>
@@ -167,6 +180,7 @@
               <path d="M15.54 8.46a5 5 0 0 1 0 7.07"></path><path d="M19.07 4.93a10 10 0 0 1 0 14.14"></path>
             </svg>
           </button>
+          <div class="citations hidden" id="ask-citations" aria-label="Sources"></div>
         </div>
         <div class="ask-fallback-note hidden" id="ask-fallback-note"></div>
         <div class="ask-note note-private">Privacy mode active: voice, questions, and answers stay 100% on this laptop.</div>
@@ -196,7 +210,7 @@
           <button type="submit">Post</button>
         </form>
         {% endif %}
-        <ul class="notice-list{% if not notices %} hidden{% endif %}" id="notice-list">
+        <ul data-lenis-prevent class="notice-list{% if not notices %} hidden{% endif %}" id="notice-list">
           {% for n in notices %}
           <li class="notice-item" data-notice-id="{{ n.id }}">
             <span><span class="notice-meta">{{ n.time }}</span>{{ n.text }}</span>
@@ -229,6 +243,7 @@
     </section>
 
     <!-- Equal 2-column Spatial Zone Grid -->
+    <p class="section-tag">03 / LIVE PLACES</p>
     <section class="grid">
       {% for z in zones %}
       <article class="card" data-zone="{{ z.id }}" data-level="offline" data-spot="{{ 'true' if z.spot_mode else 'false' }}">
@@ -289,7 +304,7 @@
 
   <!-- Centered Voice Orb overlay -->
   <div id="voice-overlay" class="voice-overlay hidden" role="dialog" aria-modal="true" aria-label="Voice assistant">
-    <div class="voice-modal">
+    <div class="voice-modal" data-lenis-prevent>
       <button type="button" id="voice-close" class="voice-close" title="Close voice mode" aria-label="Close voice mode">&times;</button>
       <div class="voice-title">{{ assistant_name }} Voice</div>
       <div class="voice-orb-wrap">
@@ -309,7 +324,7 @@
   {% if is_local %}
   <!-- Offline QR dialog for phones on same Wi-Fi -->
   <div id="qr-overlay" class="qr-overlay hidden" role="dialog" aria-modal="true" aria-label="Open on phone">
-    <div class="qr-modal">
+    <div class="qr-modal" data-lenis-prevent>
       <button type="button" id="qr-close" class="voice-close" title="Close" aria-label="Close">&times;</button>
       <h3>Open on Your Phone</h3>
       <div class="qr-box"><img id="qr-img" alt="QR code to open dashboard on phone"></div>
@@ -319,6 +334,8 @@
     </div>
   </div>
   {% endif %}
+
+  <a href="#ask" class="float-pill" id="ask-pill">Ask {{ assistant_name }} &rarr;</a>
 
   <script src="{{ url_for('static', path='smart_wait.js') }}?v=20261129m"></script>
   <script>
@@ -544,12 +561,36 @@
       }
     }
 
-    function showAnswer(text, source, note) {
+    const askCitations = document.getElementById("ask-citations");
+
+    // Sources under each answer: document + page (built as plain text, never as HTML).
+    function showCitations(citations) {
+      askCitations.replaceChildren();
+      const list = Array.isArray(citations) ? citations : [];
+      askCitations.classList.toggle("hidden", list.length === 0);
+      if (!list.length) return;
+      const label = document.createElement("span");
+      label.className = "citations-label";
+      label.textContent = "Sources";
+      askCitations.appendChild(label);
+      for (const c of list) {
+        const isLink = typeof c.url === "string" && c.url.startsWith("/documents/");
+        const chip = document.createElement(isLink ? "a" : "span");
+        chip.className = "citation" + (c.live ? " citation-live" : "");
+        chip.textContent = c.label || c.doc || "Document";
+        if (c.snippet) chip.title = c.snippet;
+        if (isLink) { chip.href = c.url; chip.target = "_blank"; chip.rel = "noopener"; }
+        askCitations.appendChild(chip);
+      }
+    }
+
+    function showAnswer(text, source, note, citations) {
       askBox.classList.remove("hidden");
       askBox.dataset.source = source || "";
       askText.textContent = text;
       showFallbackNote(note);
-      speakButton.classList.toggle("hidden", !(source === "gemini" || source === "local" || source === "offline"));
+      showCitations(citations);
+      speakButton.classList.toggle("hidden", !(source === "gemini" || source === "local" || source === "offline" || source === "documents"));
     }
 
     // Read aloud: first try Gemini's Leda voice; in Privacy mode (or if offline), use an offline female browser voice.
@@ -1085,7 +1126,7 @@
         });
         clearTimeout(timer);
         const data = await response.json();
-        showAnswer(data.answer, data.source, data.note);
+        showAnswer(data.answer, data.source, data.note, data.citations);
         if (data.plan) showVisitPlan(data.plan);
         if (data.watch_zone && window.SmartWait) {
           window.SmartWait.add(data.watch_zone, data.watch_zone_name);
@@ -1234,7 +1275,7 @@
 
           const data = await response.json();
           document.getElementById("ask-input").value = data.question || "";
-          showAnswer(data.answer, data.source, data.note);
+          showAnswer(data.answer, data.source, data.note, data.citations);
           if (data.plan) showVisitPlan(data.plan);
           showVoiceNote(data.note);
           if (data.watch_zone && window.SmartWait) {
@@ -1343,5 +1384,10 @@
       });
     }
   </script>
+  <script src="{{ url_for('static', path='vendor/gsap.min.js') }}?v=3.15.1" defer></script>
+  <script src="{{ url_for('static', path='vendor/ScrollTrigger.min.js') }}?v=3.15.1" defer></script>
+  <script src="{{ url_for('static', path='vendor/SplitText.min.js') }}?v=3.15.1" defer></script>
+  <script src="{{ url_for('static', path='vendor/lenis.min.js') }}?v=1.3.27" defer></script>
+  <script src="{{ url_for('static', path='motion.js') }}?v=20261203u" defer></script>
 </body>
 </html>

@@ -18,3 +18,4 @@ espeakng-loader
 phonemizer
 segno
 pyserial
+pypdf

@@ -98,7 +98,7 @@ class SecurityGuard:
             size = int(headers.get("content-length", "0") or 0)
         except ValueError:
             return True
-        return size > (MAX_VOICE_BYTES if path == "/api/voice" else MAX_BODY_BYTES)
+        return size > (MAX_VOICE_BYTES if path in ("/api/voice", "/api/documents") else MAX_BODY_BYTES)
 
     def _over_limit(self, client_ip):
         now = time.monotonic()

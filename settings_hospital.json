@@ -4,6 +4,8 @@
   "assistant_name": "Bella",
   "ask_example": "Is the OPD crowded right now?",
   "info_file": "hospital_info.txt",
+  "documents_dir": "documents/hospital",
+  "embed_model": "nomic-embed-text",
   "history_file": "hospital_history.db",
   "model": "yolo26n.pt",
   "confidence": 0.5,
