@@ -373,6 +373,25 @@ def _name_near(text, q_words, window=90):
     return False
 
 
+# Students say "internals", the VTU rules say "CIE". Each match adds the official words to the search (the AI
+# still sees the student's own question).
+_STUDENT_WORDS = [
+    (re.compile(r"\binternals\b|\binternal (?:marks|exams?|tests?|assessments?)\b", re.I), "CIE marks"),
+    (re.compile(r"\bexternals\b|\bexternal (?:marks|exams?)\b|\b(?:final|semester|university) exams?\b", re.I), "SEE semester end examination"),
+    (re.compile(r"\b(?:compulsory|mandatory)\b", re.I), "minimum required"),
+    (re.compile(r"\bpass(?:ing)? marks?\b|\bmarks?\b.{0,25}\bpass\b|\bpass\b.{0,25}\bmarks?\b", re.I),
+     "minimum marks to be secured for passing"),
+    (re.compile(r"\binternals?\b.{0,40}\b(?:write|appear|sit|eligib\w*)\b"
+                r"|\b(?:write|appear|sit|eligib\w*)\b.{0,40}\binternals?\b", re.I),
+     "minimum marks allotted for CIE to be eligible to appear for the SEE"),
+]
+
+
+def expand_student_words(question):
+    extra = [words for pattern, words in _STUDENT_WORDS if pattern.search(question or "")]
+    return f"{question} ({'; '.join(extra)})" if extra else question
+
+
 def search(question, settings, k=4):
     """Returns (found, hits). Each hit: {"score", "doc", "file", "page", "section", "text"}."""
     _ensure(settings)
@@ -380,6 +399,7 @@ def search(question, settings, k=4):
         chunks, vectors, df, avg_len = _state["chunks"], _state["vectors"], _state["df"], _state["avg_len"]
     if not chunks:
         return False, []
+    question = expand_student_words(question)
     q_words = _words(question)
     word_scores = _bm25_scores(q_words, chunks, df, avg_len)
     best_word = max(word_scores) if word_scores else 0.0

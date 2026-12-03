@@ -119,7 +119,7 @@ Run these in **Command Prompt** inside the project folder.
    The YOLO model file (`yolo26n.pt`) downloads automatically the first time the app runs.
 5. **Ollama** (local AI): install it from https://ollama.com, then:
    ```
-   ollama pull qwen3.5:0.8b
+   ollama pull qwen3.5:2b-q4_K_M
    ollama pull nomic-embed-text
    ```
    `nomic-embed-text` is a small local model used to search the college documents by meaning.
@@ -180,7 +180,7 @@ All three run in a few seconds with no cameras and no internet. `test_rag.py` us
 ## Honest limitations
 
 - Counts are estimates. Crowded scenes, people hiding behind others, bad lighting or odd camera angles cause miscounts.
-- The small local AI (0.8B parameters) is fast and private, but it can mix up facts. Keep the info file short and clear.
+- The small local AI (2B parameters, 1.9 GB) is fast and private, but it can still mix up facts. Keep the info file short and clear.
   The number check catches invented numbers and times, not every wrong word, so the citation is there to verify.
 - Scanned PDFs (photos of pages) have no text to read; use PDFs with real text, or TXT files.
 - Phone cameras over Wi-Fi can lag or drop out; the dashboard then marks that place as offline.

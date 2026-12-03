@@ -214,7 +214,7 @@ def live_crowd_text(zones):
 def ask_local_ai(prompt, settings):
     """Asks the small AI running on this laptop (Ollama). Nothing leaves the laptop."""
     body = json.dumps({
-        "model": settings.get("local_model", "qwen3.5:0.8b"),
+        "model": settings.get("local_model", "qwen3.5:2b-q4_K_M"),
         "messages": [{"role": "user", "content": prompt}],
         "think": False,                      # Short help-desk answers: skip long "thinking"
         "stream": False,
@@ -308,7 +308,7 @@ RULES (follow strictly):
 3. NEVER guess, invent, or say "check online" or "visit the website". Copy numbers and times exactly; never add any that are not in the facts.
 4. For medical emergencies, tell them to go to Emergency or call 108 / 112 immediately.
 {alert_rule}
-5. Reply in 1 short, complete English sentence in your own words that answers exactly what was asked, nothing extra. Do not copy whole lines from the facts. Do not mention your name unless asked.
+5. Reply in 1 short, complete English sentence in your own words that answers exactly what was asked, nothing extra. Give ONLY the one fact that was asked for: never add totals, other years or other numbers. Do not copy whole lines from the facts. Do not mention your name unless asked.
    Example: Question: When does the library open? Answer: The library opens at 9:00 AM.
 
 Question: {question}
@@ -585,6 +585,7 @@ def _asks_about_crowd(question):
 
 
 LIVE_STATUS_WORDS = ("busy", "crowd", "crowded", "rush", "packed", "full", "quiet", "empty")
+HOURS_RE = re.compile(r"\b(timings?|hours|open|opens|opening|close|closes|closing|working)\b", re.I)
 
 
 def _live_status_answer(question, zones, detected_watch):
@@ -745,7 +746,9 @@ def answer(question, zones, settings):
         # "Is the Library busy right now?" is a live-camera question, not a question about today's notices
         notice_first = _asks_about_today_notice(question) and not (
             _mentions_zone(question, zones) and _asks_about_crowd(question))
-        crowd_question = bool(detected_watch) or _mentions_zone(question, zones) or _asks_about_crowd(question)
+        # "Library timing" names a camera place but asks about opening hours, not the crowd
+        hours_only = bool(HOURS_RE.search(question)) and not _asks_about_crowd(question)
+        crowd_question = bool(detected_watch) or (_mentions_zone(question, zones) and not hours_only) or _asks_about_crowd(question)
         notice_in_prompt = notice_first or _notice_overlaps(question)
         found, hits = rag.search(question, settings)   # always: a notice and a document can both matter
         if notice_first and hits and hits[0]["score"] < NOTICE_DOC_MIN:
