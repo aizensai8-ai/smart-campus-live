@@ -15,9 +15,9 @@ const int BUZZER_PIN = 5;
 int volumePercent = 1;        // start quiet
 
 void buzzerOn() {
-  // 0-255 PWM; never fully 0 when switched on, so 1% still makes a faint sound
+  // 0-255 PWM. Volume 1 is the quietest possible pulse; any volume above 0 still makes some sound
   int duty = map(constrain(volumePercent, 0, 100), 0, 100, 0, 255);
-  if (volumePercent > 0 && duty < 3) duty = 3;
+  if (volumePercent == 1) duty = 1;   // "1%" = the smallest pulse the chip can make (1/255, about 0.4% power): quietest possible
   analogWrite(BUZZER_PIN, duty);
 }
 
