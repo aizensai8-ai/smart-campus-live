@@ -6,6 +6,7 @@ Run inside the project folder with (venv) active:
     python test_public_limits.py
 """
 
+import re
 import tempfile
 import time
 import types
@@ -130,7 +131,8 @@ def run_tests():
             st = phone.get("/api/status", headers=spoof).json()
             assert st["is_local"] is False and st["ghost_view"] is True
 
-            phone_dom = phone.get("/", headers=spoof).text.split("<script")[0]
+            # Whole page with every <script> block removed (only real, visible HTML is checked)
+            phone_dom = re.sub(r"<script\b.*?</script>", "", phone.get("/", headers=spoof).text, flags=re.S)
             for blocked in ("privacy-switch", "ghost-switch", "notice-toggle", "notice-form", "notice-del", "phone-link-btn", "qr-overlay"):
                 assert blocked not in phone_dom, f"Phone HTML exposed {blocked}"
             assert "is-ghost" in phone_dom
