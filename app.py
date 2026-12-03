@@ -18,6 +18,7 @@ and serves the website:
 
 import asyncio
 import json
+import logging
 import os
 import socket
 import sys
@@ -37,6 +38,17 @@ from pydantic import BaseModel
 
 BASE_DIR = Path(__file__).resolve().parent
 os.chdir(BASE_DIR)                       # So the model file and video files are always found
+
+
+class _QuietDisconnects(logging.Filter):
+    """On Windows, when a browser or phone closes a page mid-way, Python prints a long red
+    "ConnectionResetError [WinError 10054]" traceback. Nothing is broken, so hide only that one."""
+    def filter(self, record):
+        error = record.exc_info[1] if record.exc_info else None
+        return not isinstance(error, (ConnectionResetError, ConnectionAbortedError))
+
+
+logging.getLogger("asyncio").addFilter(_QuietDisconnects())
 
 import ask                              # noqa: E402  (imported after changing folder on purpose)
 import esp32_alert                      # noqa: E402
