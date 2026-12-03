@@ -382,9 +382,16 @@ def search(question, settings, k=4):
     return True, hits
 
 
+def _tidy(text):
+    """PDF text often has tabs or runs of spaces between words and broken quote marks (�): the small AI
+    reads plain single spaces much better. Only what the AI reads changes; the stored passage stays as it was."""
+    text = text.replace("�", "'")
+    return "\n".join(re.sub(r"[ \t ]+", " ", line).strip() for line in text.splitlines())
+
+
 def facts_text(hits):
     """The passages as the AI sees them, each labelled with where it came from."""
-    return "\n\n".join(f"[{n}] ({cite_label(h)})\n{h['text']}" for n, h in enumerate(hits, 1))
+    return "\n\n".join(f"[{n}] ({cite_label(h)})\n{_tidy(h['text'])}" for n, h in enumerate(hits, 1))
 
 
 def cite_label(hit):
@@ -546,7 +553,12 @@ def quoted_answer(question, hits, answer_text=""):
     candidates.sort(key=lambda c: (-c[0], -c[1]))
     best = candidates[0][0]
     picked = [c[2] for c in candidates[:2] if c[0] > 0 and c[0] >= best * 0.6] or [candidates[0][2]]
+    picked = [_LIST_MARK.sub("", u, count=1) for u in picked]   # "8) For a pass ..." -> "For a pass ..."
     return " ".join(u if u.endswith((".", "?", "!")) else u + "." for u in picked)
+
+
+# A list number at the start of a quoted rule: "8) ", "(iii) ", "b) ", "12. " (not "1.5 hours": needs a space)
+_LIST_MARK = re.compile(r"^\(?(?:\d{1,2}|[a-z]|[ivx]{1,4})\)\s+|^\d{1,2}\.\s+(?=[A-Za-z(])")
 
 
 # ---------- documents admin ----------

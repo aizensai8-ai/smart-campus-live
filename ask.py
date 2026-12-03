@@ -218,7 +218,7 @@ def ask_local_ai(prompt, settings):
         "messages": [{"role": "user", "content": prompt}],
         "think": False,                      # Short help-desk answers: skip long "thinking"
         "stream": False,
-        "options": {"temperature": 0.1},     # Calm, factual answers
+        "options": {"temperature": 0, "seed": 7},   # Same question = same answer every time (no surprises in a demo)
     }).encode("utf-8")
     request = urllib.request.Request(settings.get("ollama_url", "http://127.0.0.1:11434") + "/api/chat",
                                      data=body, headers={"Content-Type": "application/json"})
@@ -293,7 +293,8 @@ RULES (follow strictly):
 3. NEVER guess, invent, or say "check online" or "visit the website". Copy numbers and times exactly; never add any that are not in the facts.
 4. For medical emergencies, tell them to go to Emergency or call 108 / 112 immediately.
 {alert_rule}
-5. Reply in 1 or 2 short English sentences. Do not mention your name unless asked.
+5. Reply in 1 short, complete English sentence in your own words that answers exactly what was asked, nothing extra. Do not copy whole lines from the facts. Do not mention your name unless asked.
+   Example: Question: When does the library open? Answer: The library opens at 9:00 AM.
 
 Question: {question}
 Answer:"""
