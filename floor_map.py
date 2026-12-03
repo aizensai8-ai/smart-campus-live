@@ -71,6 +71,7 @@ def check(data):
 
 
 PLACE_KINDS = {"building", "block", "open", "green", "gate"}
+PLACE_ICONS = {"book", "cup", "bed", "gear", "shield", "building", "school", "parking", "ball", "tree", "gate"}
 
 
 def _point(value, what):
@@ -108,6 +109,10 @@ def _check_grounds(grounds):
         for key in ("zone", "say"):
             if p.get(key):
                 place[key] = str(p[key]).strip()[:60]
+        if p.get("icon"):
+            if p["icon"] not in PLACE_ICONS:
+                raise ValueError(f"{name}: icon must be one of {sorted(PLACE_ICONS)}")
+            place["icon"] = p["icon"]
         places.append(place)
     start = grounds.get("start")
     if start not in nodes:

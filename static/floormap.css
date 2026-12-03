@@ -105,47 +105,95 @@
 .floor-map[data-view="campus"] .fm-lift:hover, .floor-map[data-view="campus"] .fm-lift:focus-within { opacity: 1; }
 .floor-map[data-view="campus"] .fm-legend-block, .floor-map[data-view="block"] .fm-legend-campus { display: none; }
 
-/* Campus grounds drawing: sand roads, ink-outlined buildings, the main block in terracotta */
-.fm-road-edge { stroke: #e2d3bb; stroke-width: 17; stroke-linecap: round; }
-.fm-road { stroke: #efe4d1; stroke-width: 13; stroke-linecap: round; }
-.fm-road-mid { stroke: #fffdf8; stroke-width: 1.2; stroke-dasharray: 5 7; }
-.fm-compass circle { fill: #fffdf8; stroke: var(--ink); stroke-width: 1.1; }
-.fm-compass path { fill: var(--accent); }
-.fm-compass text { font-family: var(--font-mono); font-size: 10px; font-weight: 700; fill: var(--ink); }
+/* Campus grounds: a printed site plan. Paper land inside the campus wall, white roads with a kerb, lawns with
+   mowing stripes and round trees, buildings raised off the ground with a lit roof, dark signboard labels. */
+.fm-outside { fill: #e8dfcc; }
+.fm-land { fill: #f6efe2; stroke: #c8b693; stroke-width: 2.5; }
+.fm-lawn { fill: #d4e3c4; stroke: #bcd1aa; stroke-width: 1; }
+.fm-pitch { fill: #a3c98c; stroke: #8fb978; stroke-width: 1; }
+.fm-lawn-stripes { pointer-events: none; }
+.fm-pitch-line { fill: none; stroke: rgba(255, 255, 255, 0.85); stroke-width: 1.2; }
+.fm-tree-shadow { fill: rgba(42, 66, 36, 0.2); }
+.fm-tree { fill: #84ac72; stroke: #6f9860; stroke-width: 0.8; }
+.fm-tree-hi { fill: rgba(255, 255, 255, 0.2); }
+.fm-lot { fill: #dcd4c4; stroke: #c7bca6; stroke-width: 1; }
+.fm-bay { stroke: #fbf7ef; stroke-width: 1.1; }
+.fm-aisle { stroke: #f1e8d6; stroke-width: 1; stroke-dasharray: 4 5; }
+.fm-area-label { font-family: var(--font-mono); font-size: 9.5px; font-weight: 700; letter-spacing: 2px; pointer-events: none;
+  paint-order: stroke; stroke-width: 4px; stroke-linejoin: round; }
+.fm-area-label[data-kind="green"] { fill: #3f6c4c; stroke: #d4e3c4; }
+.fm-area-label[data-kind="open"] { fill: #fff; stroke: #8fb978; stroke-width: 3px; }
+.fm-road-kerb, .fm-road, .fm-road-line { fill: none; stroke-linecap: round; stroke-linejoin: round; pointer-events: none; }
+.fm-road-kerb { stroke: #ddcfb4; stroke-width: 17; }
+.fm-road { stroke: #fffbf3; stroke-width: 13; }
+.fm-road-line { stroke: #ece1cc; stroke-width: 1; stroke-dasharray: 5 7; }
+.fm-bshadow { fill: rgba(74, 50, 26, 0.3); pointer-events: none; }
 .fm-place { cursor: pointer; outline: none; }
-.fm-place rect { stroke: rgba(28, 23, 18, 0.55); stroke-width: 1; transition: fill 0.15s, stroke-width 0.15s; }
-.fm-place[data-kind="building"] rect { fill: #fffdf8; stroke: var(--ink); stroke-width: 1.4; }
-.fm-place[data-kind="block"] rect { fill: rgba(201, 100, 66, 0.16); stroke: var(--accent-dark); stroke-width: 1.8; }
-.fm-place[data-kind="open"] rect { fill: rgba(184, 134, 43, 0.07); stroke-dasharray: 5 4; }
-.fm-place[data-kind="green"] rect { fill: rgba(47, 122, 83, 0.1); stroke: rgba(47, 122, 83, 0.45); }
-.fm-place[data-kind="gate"] rect { fill: var(--board); stroke: var(--board); }
-.fm-tree { fill: rgba(47, 122, 83, 0.32); }
-.fm-place:hover rect, .fm-place:focus-visible rect { stroke-width: 2.4; }
-.fm-place text { pointer-events: none; }
-.fm-place-name { font-family: var(--font-body); font-size: 11.5px; font-weight: 600; fill: var(--ink); }
-.fm-place-caps { font-family: var(--font-mono); font-size: 10px; letter-spacing: 1.6px; fill: #6d6151; }
-.fm-place[data-kind="green"] .fm-place-caps { fill: #2f6a4a; }
-.fm-place[data-kind="gate"] .fm-place-caps { fill: var(--board-text); font-weight: 700; }
-.fm-place-hint { font-family: var(--font-mono); font-size: 8.5px; letter-spacing: 1.4px; fill: var(--accent-dark); }
-.fm-place.is-target rect { fill: var(--accent); stroke: var(--accent-dark); }
-.fm-place.is-target text { fill: #fff; }
-/* Live crowd glow, same colours as the live cards */
-.fm-place[data-level] { --live: var(--offline); }
-.fm-place[data-level="low"] { --live: var(--low); }
-.fm-place[data-level="medium"] { --live: var(--medium); }
-.fm-place[data-level="high"] { --live: var(--high); }
-.fm-place[data-level] rect { stroke: var(--live); stroke-width: 2.2; }
-.fm-place[data-level]:not(.is-target) rect { fill: color-mix(in srgb, var(--live) 9%, #fffdf8); }
-.fm-live-dot { fill: var(--live); }
-.fm-live-halo { fill: var(--live); opacity: 0.22; }
-.fm-live-text { font-family: var(--font-mono); font-size: 8.5px; font-weight: 700; letter-spacing: 1px; fill: var(--live); }
-.fm-place.is-target .fm-live-text { fill: #fff; }
-.fm-legend .k-building { background: #fffdf8; box-shadow: inset 0 0 0 1.5px #f7ecdc; } .fm-legend .k-block { background: #d98e74; }
-.fm-legend .k-green { background: #7fae94; } .fm-legend .k-open { background: transparent; box-shadow: inset 0 0 0 1.5px #b9a993; }
+.fm-roof { fill: #fdfaf3; stroke: rgba(28, 23, 18, 0.62); stroke-width: 1; transition: fill 0.15s; }
+.fm-parapet { fill: none; stroke: rgba(28, 23, 18, 0.13); stroke-width: 1; }
+.fm-bwall { fill: #cdb995; stroke: rgba(28, 23, 18, 0.55); stroke-width: 0.8; }
+.fm-window { fill: rgba(255, 252, 244, 0.6); }
+.fm-courtyard { fill: #f3e9d6; stroke: rgba(28, 23, 18, 0.4); stroke-width: 0.9; }
+.fm-place[data-kind="block"] .fm-roof { fill: #eaa98c; stroke: var(--accent-dark); stroke-width: 1.2; }
+.fm-place[data-kind="block"] .fm-bwall { fill: #b65f3d; stroke: var(--accent-dark); }
+.fm-place[data-kind="block"] .fm-parapet { stroke: rgba(255, 255, 255, 0.35); }
+.fm-place:hover .fm-roof, .fm-place:focus-visible .fm-roof { fill: #fff; }
+.fm-place[data-kind="block"]:hover .fm-roof, .fm-place[data-kind="block"]:focus-visible .fm-roof { fill: #f0b89f; }
+.fm-place:focus-visible .fm-roof, .fm-place:focus-visible .fm-lawn, .fm-place:focus-visible .fm-lot, .fm-place:focus-visible .fm-pitch { stroke: var(--accent); stroke-width: 2.2; }
+.fm-place.is-target .fm-roof { fill: var(--accent); stroke: var(--accent-dark); }
+.fm-place.is-target .fm-bwall { fill: var(--accent-dark); }
+.fm-place.is-target .fm-lawn, .fm-place.is-target .fm-lot, .fm-place.is-target .fm-pitch { stroke: var(--accent); stroke-width: 2.4; }
+.fm-gate-arch { fill: none; stroke: var(--ink); stroke-width: 2; stroke-linecap: round; }
+.fm-pillar { fill: var(--ink); }
+.fm-pillar-cap { fill: #6d5d4c; }
+.fm-gate-label { font-family: var(--font-mono); font-size: 8.5px; font-weight: 700; letter-spacing: 1.6px; fill: var(--ink);
+  paint-order: stroke; stroke: #e8dfcc; stroke-width: 3px; }
+.fm-place.is-target .fm-gate-label { fill: var(--accent-dark); }
+.fm-compass circle { fill: #fffdf8; stroke: rgba(28, 23, 18, 0.5); stroke-width: 1; }
+.fm-needle-n { fill: var(--accent); }
+.fm-needle-s { fill: #c4b59c; }
+.fm-compass text { font-family: var(--font-mono); font-size: 9.5px; font-weight: 700; fill: var(--ink); }
+/* Signboard labels */
+.fm-pill { cursor: pointer; }
+.fm-pill-bg { fill: var(--board); stroke: rgba(255, 255, 255, 0.08); stroke-width: 1; filter: drop-shadow(0 2px 3px rgba(40, 25, 10, 0.28)); }
+.fm-pill:hover .fm-pill-bg { fill: #3a3029; }
+.fm-pill-name { font-family: var(--font-body); font-size: 10.5px; font-weight: 600; fill: #fff; }
+.fm-pill-icon-bg { fill: var(--accent); }
+.fm-pill-icon { color: #fff; }
+.fm-icon-cut { fill: var(--accent); }
+.fm-icon-p { font-family: var(--font-mono); font-size: 10px; font-weight: 700; fill: #fff; }
+.fm-pill-chip { fill: var(--accent); }
+.fm-pill-chip-text { font-family: var(--font-mono); font-size: 8px; font-weight: 700; letter-spacing: 1px; fill: #fff; }
+.fm-pill-status { font-family: var(--font-mono); font-size: 8.5px; font-weight: 700; letter-spacing: 0.8px; fill: var(--board-muted); }
+.fm-pill.is-target .fm-pill-bg { fill: var(--accent); stroke: #fff; stroke-width: 1.2; }
+.fm-pill.is-target .fm-pill-icon-bg, .fm-pill.is-target .fm-pill-chip { fill: #fff; }
+.fm-pill.is-target .fm-pill-icon, .fm-pill.is-target .fm-pill-chip-text { color: var(--accent); fill: var(--accent); }
+.fm-pill.is-target .fm-icon-cut { fill: #fff; }
+.fm-pill.is-target .fm-icon-p { fill: var(--accent); }
+.fm-pill.is-target .fm-pill-status { fill: #fff; }
+/* Live crowd: a soft glow on the ground round the building, and the level under its name (colours of the live cards) */
+.fm-live-glow { opacity: 0.5; pointer-events: none; fill: var(--offline); }
+.fm-live-glow[data-level="low"] { fill: var(--low); }
+.fm-live-glow[data-level="medium"] { fill: var(--medium); }
+.fm-live-glow[data-level="high"] { fill: var(--high); }
+.fm-live-glow[data-level="offline"] { opacity: 0.22; }
+.fm-pill[data-level="low"] .fm-pill-status { fill: #8fdab0; }
+.fm-pill[data-level="medium"] .fm-pill-status { fill: #f2c46b; }
+.fm-pill[data-level="high"] .fm-pill-status { fill: #ff9384; }
+/* Route from the Main Gate */
+.fm-route-casing { fill: none; stroke: #fff; stroke-width: 9; stroke-linecap: round; stroke-linejoin: round; opacity: 0.9; }
+.fm-route.fm-route-campus { stroke-width: 4.6; stroke-dasharray: 0.1 9; }
+.fm-you-ring { fill: none; stroke: var(--ink); stroke-width: 1.5; opacity: 0.4; }
+.fm-goal-ring { fill: rgba(255, 255, 255, 0.9); stroke: var(--accent); stroke-width: 1.6; filter: drop-shadow(0 2px 2px rgba(60, 30, 15, 0.3)); }
+.fm-legend .k-building { background: #fdfaf3; box-shadow: inset 0 0 0 1.5px #b9a993; } .fm-legend .k-block { background: #e0916f; }
+.fm-legend .k-green { background: #84ac72; border-radius: 50%; } .fm-legend .k-pitch { background: #a3c98c; }
 .fm-legend .k-live { background: var(--low); border-radius: 50%; box-shadow: 0 0 0 3px rgba(47, 122, 83, 0.3); }
 @media (prefers-reduced-motion: no-preference) {
-  .fm-place.is-target rect { animation: fm-glow 1.6s ease-in-out infinite; }
-  .fm-place[data-level]:not([data-level="offline"]) .fm-live-halo { animation: fm-pulse 2s ease-out infinite; transform-box: fill-box; transform-origin: center; }
+  .fm-place.is-target .fm-roof { animation: fm-roof-glow 1.6s ease-in-out infinite; }
+  .fm-live-glow:not([data-level="offline"]) { animation: fm-breathe 2.4s ease-in-out infinite; }
+  .fm-you-ring.is-moving { animation: fm-ripple 1.8s ease-out infinite; transform-box: fill-box; transform-origin: center; }
 }
-@keyframes fm-pulse { 0% { transform: scale(0.6); opacity: 0.45; } 100% { transform: scale(1.5); opacity: 0; } }
+@keyframes fm-roof-glow { 50% { fill: var(--accent-soft); } }
+@keyframes fm-breathe { 50% { opacity: 0.78; } }
+@keyframes fm-ripple { 0% { transform: scale(0.6); opacity: 0.6; } 100% { transform: scale(1.8); opacity: 0; } }
 @media (max-width: 900px) { .fm-views { width: 100%; } .fm-views button { flex: 1; } }
