@@ -3,9 +3,9 @@
 A live crowd monitor plus an AI help desk that runs on one laptop.
 
 Cameras (the laptop webcam and any old phone) count how many people are in each place,
-like the library or the canteen. A web dashboard shows how crowded each place is **right now**
+like the library or the fee office. A web dashboard shows how crowded each place is **right now**
 and how busy it **usually** is at this hour. Anyone can ask questions by typing or by voice
-("Is the canteen busy?") and the assistant answers using the live camera counts and the college's own documents.
+("Is the fee office busy?") and the assistant answers using the live camera counts and the college's own documents.
 The same app becomes a hospital help desk (OPD, pharmacy, registration) by switching one settings file.
 
 ## Built before the hackathon vs built during Quantum Quest 2.0
@@ -169,6 +169,8 @@ Open `settings.json` and look at each place under `"zones"`:
 - `"source": 0` is the laptop webcam.
 - A phone camera app (for example DroidCam) gives an address like `http://PHONE_IP:4747/video`.
   Replace `PHONE_IP` with the address the phone app shows. Laptop and phone must be on the same Wi-Fi or hotspot.
+  If the phone gets a new address (another Wi-Fi or hotspot), the app finds it by itself: it tries the same port
+  on the laptop's own network only (no data sent, nothing leaves the network) and prints the new address.
 - If your camera needs a username and password, write `${CAMERA_USER}` and `${CAMERA_PASSWORD}` in the address
   and put the real values in `.env` (see `settings_hospital.json` for an example).
 

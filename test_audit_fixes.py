@@ -207,6 +207,35 @@ def run_tests():
     summ = evaluate.summary(rows)
     check("summary counts", (summ["made_up"], summ["safe_refusals"], summ["office_answered"]), (1, 1, 1))
 
+    print("9. A phone camera on a new Wi-Fi / hotspot is found at its new address")
+    import ipaddress
+    import socket
+    import detector
+    fake_phone = socket.socket()
+    fake_phone.bind(("127.0.0.7", 0))            # a pretend DroidCam on this computer (loopback, nothing leaves it)
+    fake_phone.listen(8)
+    port = fake_phone.getsockname()[1]
+    real_networks = detector._local_networks
+    detector._local_networks = lambda: [(ipaddress.ip_network("127.0.0.0/24"), ipaddress.ip_address("127.0.0.1"))]
+    try:
+        check("found on the network", detector.find_phone_camera(port), "127.0.0.7")
+        check("a phone another place uses is skipped", detector.find_phone_camera(port, skip={"127.0.0.7"}), None)
+        cam = detector.CameraReader(f"http://user:pw@127.0.0.99:{port}/video", "Test")
+        check("moved phone: found", cam.find_moved_phone(), True)
+        check("moved phone: new address used, login kept", cam.source, f"http://user:pw@127.0.0.7:{port}/video")
+        detector.CameraReader.claimed.add("127.0.0.7")
+        other = detector.CameraReader(f"http://127.0.0.99:{port}/video", "Other")
+        check("claimed phone not taken by a second place", other.find_moved_phone(), False)
+        detector.CameraReader.claimed.discard("127.0.0.7")
+        check("never searches port 80 (routers)", detector.CameraReader("http://127.0.0.99/video", "X").find_moved_phone(), False)
+        check("laptop webcam never searches", detector.CameraReader(0, "Webcam").find_moved_phone(), False)
+        real = real_networks()
+        check("real networks are private /24 blocks only",
+              all(n.prefixlen == 24 and n.is_private and not me.is_loopback for n, me in real), True)
+    finally:
+        detector._local_networks = real_networks
+        fake_phone.close()
+
     print(f"AUDIT_FIXES_TESTS_PASSED in {time.perf_counter() - t0:.2f}s")
 
 

@@ -125,7 +125,7 @@
        "also": ["play ground", "sports ground", "cricket ground", "football field"], "where": "behind the Main block, in front of the Boys hostel"},
       {"id": "main", "floors": 4, "icon": "building", "name": "Main block", "kind": "block", "box": [123, 146, 132, 66], "door": "main_door",
        "also": ["main block", "main building", "main branch", "admin block"], "where": "straight ahead up the Main Gate road"},
-      {"id": "canteen", "floors": 1, "icon": "cup", "name": "Canteen", "kind": "building", "box": [5, 168, 67, 44], "door": "canteen_door", "zone": "canteen",
+      {"id": "canteen", "floors": 1, "icon": "cup", "name": "Canteen", "kind": "building", "box": [5, 168, 67, 44], "door": "canteen_door",
        "also": ["cafeteria", "food court"], "where": "on the left (west) side of the campus, beside the Main block"},
       {"id": "groves", "name": "Mango groves", "kind": "green", "box": [289, 101, 184, 147], "door": "groves_door",
        "also": ["mango grove", "mango garden"], "where": "in the middle of the campus"},

@@ -730,22 +730,50 @@ def _all_places_answer(zones):
             "citations": [{"label": "Live camera count, " + time.strftime("%I:%M %p").lstrip("0"), "live": True}]}
 
 
-def _live_parked_answer(question, settings):
-    """Live crowd PARKED ("live_crowd": false, no cameras): "Is the Library busy?" or "Tell me when the Library is
-    quiet" must get an honest fixed sentence. Sent to the small AI, it answered with an exam rule."""
-    low = (question or "").lower()
+def _crowd_intent(low):
+    """(asks how busy now, asks the usual quiet/busy time, asks for a quiet alert) for a lower-case question."""
     asks_status = any(re.search(rf"\b{w}\b", low) for w in LIVE_STATUS_WORDS) or "how many people" in low
     usual_time = re.search(r"\b(quietest|busiest|least busy|least crowded)\b", low)
     asks_alert = (any(v in low for v in ALERT_VERBS) and any(q in low for q in QUIET_WORDS)) or \
                  ("when" in low and not usual_time and any(q in low for q in QUIET_WORDS))
-    if not (asks_status or asks_alert):
-        return None
+    return asks_status, usual_time, asks_alert
+
+
+def _named_places(low, places):
+    """Names of the places (settings "zones" or "visit_places") the question mentions by id, name or alias."""
     named = []
-    for z in settings.get("zones") or []:
+    for z in places:
         zid, name = str(z.get("id", "")).lower(), str(z.get("name", ""))
         words = set(ZONE_ALIASES.get(zid, ())) | {zid, name.lower()}
         if any(re.search(rf"\b{re.escape(w)}\b", low) for w in words if w):
             named.append(name)
+    return named
+
+
+def _no_camera_answer(question, settings):
+    """ "Is the canteen busy?" when the canteen has no camera (a visit place only): an honest fixed sentence.
+    Sent to the small AI it said "not in the college documents" and put the question on the office's list."""
+    low = (question or "").lower()
+    asks_status, usual_time, asks_alert = _crowd_intent(low)
+    if not (asks_status or asks_alert) or _named_places(low, settings.get("zones") or []):
+        return None
+    named = _named_places(low, settings.get("visit_places") or [])
+    if len(named) != 1:
+        return None
+    cameras = [str(z.get("name", "")) for z in settings.get("zones") or [] if z.get("name")]
+    live = f" Live counts are only for: {', '.join(cameras)}." if cameras else ""
+    return {"answer": f"The {named[0]} has no camera, so I can't tell how busy it is.{live}",
+            "source": "rules", "citations": []}
+
+
+def _live_parked_answer(question, settings):
+    """Live crowd PARKED ("live_crowd": false, no cameras): "Is the Library busy?" or "Tell me when the Library is
+    quiet" must get an honest fixed sentence. Sent to the small AI, it answered with an exam rule."""
+    low = (question or "").lower()
+    asks_status, usual_time, asks_alert = _crowd_intent(low)
+    if not (asks_status or asks_alert):
+        return None
+    named = _named_places(low, settings.get("zones") or [])
     if not named and asks_status and GENERAL_CROWD_RE.search(low):
         return {"answer": "I can't tell how busy places are right now: live crowd counting is switched off on this "
                           "dashboard, so no camera is counting.", "source": "rules", "citations": []}
@@ -1006,7 +1034,8 @@ def answer(question, zones, settings):
     if not (detected_watch and len(matched_places) <= 1) and is_plan_request(question, matched_places):
         return _answer_plan(question, zones, settings, matched_places, privacy_mode, key)
     live_answer = (_watch_answer(detected_watch, zones) or _live_status_answer(question, zones, detected_watch)
-                   or (None if zones else _live_parked_answer(question, settings)))
+                   or (None if zones else _live_parked_answer(question, settings))
+                   or _no_camera_answer(question, settings))
     if live_answer:
         return live_answer
     room_answer = (_room_answer(question, settings) or _place_answer(question, settings)

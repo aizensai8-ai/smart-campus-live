@@ -13,7 +13,7 @@
   "ghost_view": false,
   "port": 8000,
   "esp32_port": "COM3",
-  "buzzer_volume": 1,
+  "buzzer_volume": 0.1,
   "privacy_mode": true,
   "online_mode": false,
   "live_crowd": true,
@@ -42,29 +42,30 @@
       "after": []
     },
     {
-      "id": "canteen",
-      "name": "Canteen",
-      "source": "http://PHONE_IP:4747/video",
-      "capacity": 5,
-      "min_person_height": 0.05,
-      "minutes_per_person": 2.0,
-      "service_minutes": 15,
-      "open_hours": "09:00-16:00",
-      "walk_minutes": {"_default": 3, "library": 4, "office": 3, "stationery": 1},
-      "after": []
-    }
-  ],
-  "visit_places": [
-    {
       "id": "office",
-      "name": "College Office (Fees)",
+      "name": "Fee Office",
+      "source": "http://PHONE_IP:4747/video",
+      "capacity": 20,
+      "min_person_height": 0.05,
       "minutes_per_person": 1.0,
-      "default_wait_minutes": 4,
       "service_minutes": 5,
       "open_hours": "10:00-16:00",
       "walk_minutes": {"_default": 3, "library": 3, "canteen": 3, "stationery": 3},
       "after": [],
       "keywords": ["office", "fee", "fees", "pay", "payment", "bank", "counter", "certificate", "bonafide", "admission"]
+    }
+  ],
+  "visit_places": [
+    {
+      "id": "canteen",
+      "name": "Canteen",
+      "minutes_per_person": 2.0,
+      "default_wait_minutes": 6,
+      "service_minutes": 15,
+      "open_hours": "09:00-16:00",
+      "walk_minutes": {"_default": 3, "library": 4, "office": 3, "stationery": 1},
+      "after": [],
+      "keywords": ["canteen", "cafeteria", "food", "lunch", "snack", "tea", "coffee", "meal"]
     },
     {
       "id": "stationery",

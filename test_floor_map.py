@@ -86,7 +86,7 @@ def main():
     linked = {n for road in grounds["roads"] for n in road}
     assert all(p["door"] in linked for p in grounds["places"]), "every place must be reachable by a road"
     zones = {p["zone"] for p in grounds["places"] if p.get("zone")}
-    assert zones == {"library", "canteen"}, zones                            # the two live cameras
+    assert zones == {"library"}, zones          # buildings with a live camera (the Fee Office camera is a room inside the Main block)
     good_place = {"id": "a", "name": "A", "kind": "building", "box": [10, 10, 50, 30], "door": "n1"}
     good_grounds = {"start": "n1", "nodes": {"n1": [20, 20], "n2": [40, 40]}, "roads": [["n1", "n2"]], "places": [good_place]}
     room_floor = [{"id": "G", "back": [{"name": "A"}], "front": [{"name": "X"}]}]

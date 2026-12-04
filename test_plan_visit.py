@@ -35,7 +35,24 @@ staff.use_file(Path(tempfile.mkdtemp()) / "staff.json")   # never the real staff
 
 history.setup()  # Same as app startup: create the history table if this is a fresh copy
 
-CAMPUS =json.loads((Path(__file__).resolve().parent / "settings.json").read_text(encoding="utf-8"))
+REAL_CAMPUS = json.loads((Path(__file__).resolve().parent / "settings.json").read_text(encoding="utf-8"))
+# The planner tests below use their own fixed layout (cameras in the Library and Canteen, the office without one),
+# so moving a real camera in settings.json never breaks them. test_real_campus_layout checks the real file.
+CAMPUS = dict(REAL_CAMPUS)
+CAMPUS["zones"] = [
+    {"id": "library", "name": "Library", "source": 0, "capacity": 5, "minutes_per_person": 1.5, "service_minutes": 4,
+     "open_hours": "08:45-17:00", "walk_minutes": {"_default": 3, "canteen": 4, "office": 3, "stationery": 4}, "after": []},
+    {"id": "canteen", "name": "Canteen", "source": 1, "capacity": 5, "minutes_per_person": 2.0, "service_minutes": 15,
+     "open_hours": "09:00-16:00", "walk_minutes": {"_default": 3, "library": 4, "office": 3, "stationery": 1}, "after": []},
+]
+CAMPUS["visit_places"] = [
+    {"id": "office", "name": "College Office (Fees)", "minutes_per_person": 1.0, "default_wait_minutes": 4, "service_minutes": 5,
+     "open_hours": "10:00-16:00", "walk_minutes": {"_default": 3, "library": 3, "canteen": 3, "stationery": 3}, "after": [],
+     "keywords": ["office", "fee", "fees", "pay", "payment", "bank", "counter", "certificate", "bonafide", "admission"]},
+    {"id": "stationery", "name": "Stationery Shop", "minutes_per_person": 0.5, "default_wait_minutes": 2, "service_minutes": 3,
+     "open_hours": "09:00-16:00", "walk_minutes": {"_default": 3, "canteen": 1, "library": 4, "office": 3}, "after": [],
+     "keywords": ["stationery", "stationary", "notebook", "assignment", "record", "records", "xerox", "print"]},
+]
 HOSPITAL = json.loads((Path(__file__).resolve().parent / "settings_hospital.json").read_text(encoding="utf-8"))
 
 
@@ -395,8 +412,41 @@ def test_crowd_questions_fixed_answers():
     assert ask._live_parked_answer("Is there free wifi in the library?", CAMPUS) is None
 
 
+def test_real_campus_layout():
+    """The real settings.json: the second camera watches the Fee Office (capacity 20); the canteen has no camera."""
+    zones = {z["id"]: z for z in REAL_CAMPUS["zones"]}
+    places = {p["id"]: p for p in REAL_CAMPUS["visit_places"]}
+    assert set(zones) == {"library", "office"} and not set(zones) & set(places), (zones.keys(), places.keys())
+    assert zones["office"]["capacity"] == 20 and zones["office"]["name"] == "Fee Office"
+    assert "canteen" in places and "office" not in places
+    assert ask.match_visit_places("pay fees, return a library book, get lunch", REAL_CAMPUS) == ["office", "library", "canteen"]
+    live = {"library": FakeZone("library", "Library", count=1, capacity=5),
+            "office": FakeZone("office", "Fee Office", count=3, capacity=20)}
+    out = ask.answer("Is the office busy right now?", live, REAL_CAMPUS)
+    assert out["source"] == "live" and "3 people in the Fee Office" in out["answer"] and "capacity of 20" in out["answer"], out
+    out = ask.answer("Tell me when the office is quiet", live, REAL_CAMPUS)
+    assert out["source"] == "live" and out["watch_zone"] == "office", out
+    # Normal office questions are not crowd questions: no fixed crowd sentence
+    for question in ("What are the office timings?", "Where is the office?", "How do I pay my fees at the office?"):
+        assert ask._live_status_answer(question, live, None) is None, question
+    # The canteen has no camera now: an honest fixed sentence, never "not in the documents" (which logs it for the office)
+    for question in ("Is the canteen busy?", "Is the cafeteria crowded right now?", "Notify me when the canteen is free"):
+        out = ask.answer(question, live, REAL_CAMPUS)
+        assert out["source"] == "rules" and "Canteen has no camera" in out["answer"] and "Fee Office" in out["answer"], out
+    assert ask._no_camera_answer("What are the canteen timings?", REAL_CAMPUS) is None       # not a crowd question
+    assert ask._no_camera_answer("Is the library busy?", REAL_CAMPUS) is None                 # has a camera
+    assert ask._no_camera_answer("Is the canteen busy?", CAMPUS) is None                      # old layout: camera there
+    plan = planner.plan_visit(["canteen", "office"], live, REAL_CAMPUS, now=datetime.datetime(2026, 11, 30, 11, 0),
+                              history_fn=lambda *_: None)
+    cams = {s["id"]: s["has_camera"] for s in plan["stops"]}
+    assert cams == {"office": True, "canteen": False}, plan
+    office = [s for s in plan["stops"] if s["id"] == "office"][0]
+    assert office["wait_minutes"] == 3.0, office                # 3 people x 1 min each, from the live camera
+
+
 def main():
     t0 = time.perf_counter()
+    test_real_campus_layout()
     test_crowd_questions_fixed_answers()
     test_order_rules()
     test_closed_places()

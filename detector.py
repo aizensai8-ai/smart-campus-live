@@ -9,12 +9,14 @@ For every place (zone) in settings.json this file runs two helpers in the backgr
                     keeps a ready-to-show picture plus the numbers for the website.
 """
 
+import ipaddress
 import os
 import socket
 import statistics
 import threading
 import time
 from collections import deque
+from concurrent.futures import ThreadPoolExecutor
 from urllib.parse import urlsplit
 
 os.environ.setdefault("OPENCV_LOG_LEVEL", "SILENT")      # Hide OpenCV's technical warnings (we print our own)
@@ -78,8 +80,60 @@ def render_ghost_frame(width, height, people):
     return canvas
 
 
+COMMON_PORTS = {80, 443, 554, 8000, 8001}       # never searched for: routers, printers, this app itself
+
+
+def _local_networks():
+    """This laptop's private IPv4 networks right now (Wi-Fi, hotspot, LAN) as /24 blocks, with its own address
+    in each. Asks Windows only: the UDP "connect" sends no data, it just picks the active adapter."""
+    addresses = []
+    for target in (("8.8.8.8", 80), ("10.255.255.254", 1), ("192.168.0.1", 1)):
+        try:
+            with socket.socket(socket.AF_INET, socket.SOCK_DGRAM) as s:
+                s.connect(target)
+                addresses.append(s.getsockname()[0])
+        except OSError:
+            pass
+    try:
+        addresses += [info[4][0] for info in socket.getaddrinfo(socket.gethostname(), None, socket.AF_INET)]
+    except OSError:
+        pass
+    networks = {}
+    for address in addresses:
+        try:
+            ip = ipaddress.ip_address(address)
+        except ValueError:
+            continue
+        if ip.is_private and not ip.is_loopback and not ip.is_link_local:
+            networks.setdefault(ipaddress.ip_network(f"{address}/24", strict=False), ip)
+    return list(networks.items())[:4]
+
+
+def find_phone_camera(port, skip=(), timeout=0.4):
+    """Looks for a phone camera app (e.g. DroidCam on port 4747) on this laptop's own Wi-Fi / hotspot.
+    It only tries to open a connection to that one port on each local address (no data is sent, nothing leaves
+    the local network). Returns the first address that answers, or None. Takes about 1-2 seconds."""
+    candidates = [str(host) for network, me in _local_networks() for host in network.hosts()
+                  if host != me and str(host) not in skip]
+
+    def answers(host):
+        try:
+            with socket.create_connection((host, port), timeout=timeout):
+                return host
+        except OSError:
+            return None
+
+    if not candidates:
+        return None
+    with ThreadPoolExecutor(max_workers=64) as pool:
+        return next((host for host in pool.map(answers, candidates) if host), None)
+
+
 class CameraReader(threading.Thread):
     """Keeps reading pictures from one camera (or phone, or video file) and stores only the newest."""
+
+    claimed = set()                     # phone addresses a camera is streaming from right now
+    claimed_lock = threading.Lock()
 
     def __init__(self, source, name):
         super().__init__(daemon=True)
@@ -102,6 +156,34 @@ class CameraReader(threading.Thread):
         except (OSError, ValueError, TypeError):
             return False
 
+    def _phone_host(self):
+        try:
+            return urlsplit(self.source).hostname if isinstance(self.source, str) else None
+        except ValueError:
+            return None
+
+    def find_moved_phone(self):
+        """The phone isn't at its saved address (a judge's hotspot, another Wi-Fi: the phone gets a new one).
+        Look for the same camera app (same port, e.g. DroidCam's 4747) on this laptop's network and use it.
+        settings.json is not changed. Returns True if the phone was found."""
+        try:
+            parts = urlsplit(self.source)
+            port = parts.port
+        except (ValueError, TypeError):
+            return False
+        if parts.scheme != "http" or not port or port in COMMON_PORTS:
+            return False                                            # only a camera app's own port, never 80 (routers)
+        with CameraReader.claimed_lock:
+            skip = set(CameraReader.claimed)                        # never take a phone another place is using
+        host = find_phone_camera(port, skip=skip)
+        if not host or host == parts.hostname:
+            return False
+        login = parts.netloc.rpartition("@")[0]
+        self.source = parts._replace(netloc=(login + "@" if login else "") + f"{host}:{port}").geturl()
+        print(f"[{self.name}] Phone camera found at its new address {host} (new Wi-Fi or hotspot); "
+              f"settings.json still says {parts.hostname}.")
+        return True
+
     def open_camera(self):
         if isinstance(self.source, int):
             camera = cv2.VideoCapture(self.source, cv2.CAP_DSHOW)   # Faster way to open webcams on Windows
@@ -112,7 +194,8 @@ class CameraReader(threading.Thread):
             return cv2.VideoCapture(self.source)
         # Phone cameras: first a 1.5-second "is the phone there at all?" check. If not, skip the real open:
         # it would block for 5 seconds and print FFmpeg warnings that look like errors in the terminal.
-        if not self.phone_reachable():
+        # Not there: on a new Wi-Fi or hotspot the phone gets a new address, so look for it on this network.
+        if not self.phone_reachable() and not self.find_moved_phone():
             return cv2.VideoCapture()                               # an empty (closed) camera = "not found"
         # Give up after 5 seconds if the phone answers but sends no video, then retry
         return cv2.VideoCapture(self.source, cv2.CAP_FFMPEG,
@@ -136,6 +219,10 @@ class CameraReader(threading.Thread):
             if warned or not self.is_video_file:
                 print(f"[{self.name}] Camera connected.")
             warned = False
+            host = self._phone_host()
+            if host:
+                with CameraReader.claimed_lock:
+                    CameraReader.claimed.add(host)
 
             video_speed = camera.get(cv2.CAP_PROP_FPS) or 25
             while self.running:
@@ -151,6 +238,9 @@ class CameraReader(threading.Thread):
 
             self.online = False
             camera.release()
+            if host:
+                with CameraReader.claimed_lock:
+                    CameraReader.claimed.discard(host)
             if self.running and not self.is_video_file:
                 print(f"[{self.name}] Camera lost - reconnecting...")
                 time.sleep(2)                                       # Videos restart at once (loop)
