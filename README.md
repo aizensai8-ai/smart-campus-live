@@ -8,6 +8,23 @@ and how busy it **usually** is at this hour. Anyone can ask questions by typing 
 ("Is the fee office busy?") and the assistant answers using the live camera counts and the college's own documents.
 The same app becomes a hospital help desk (OPD, pharmacy, registration) by switching one settings file.
 
+## See it in action
+
+[![Watch the 2-minute demo](media/demo_thumbnail.jpg)](media/demo.mp4)
+
+**[Watch the 2-minute demo video](media/demo.mp4)** (click "View raw" or the download button on the next page if
+it doesn't play there). Recorded early on 4 Dec 2026, before the second camera moved from the Canteen to the
+Fee Office. The accuracy run shown in the video scored 1/5 made-up answers; after the fixes listed below,
+every later run scores 0/5.
+
+| Dashboard | Bella answers with the exact page |
+|---|---|
+| ![Dashboard: live crowd levels on a campus map](media/dashboard.jpg) | ![Ask Bella: 85% attendance rule with VTU regulations page citations](media/ask_bella_citation.jpg) |
+| **Cameras in Ghost view: outlines only, no real pixels** | **Find a room: campus map with live crowd** |
+| ![Library and canteen cameras in Ghost view](media/ghost_view_cameras.jpg) | ![Find a room: campus map](media/find_a_room_map.jpg) |
+| **Accuracy test on the Admin page** | **On a phone, opened from the QR code** |
+| ![Accuracy test: 15/15 correct, 15/15 correct page, 0/5 made up, 5/5 safe refusals](media/accuracy_test.jpg) | ![Phone view of the dashboard](media/phone_view.jpg) |
+
 ## Built before the hackathon vs built during Quantum Quest 2.0
 
 Team **Closed loop** (Team ID 35), Domain 02, **PS 04: College Information Assistant using RAG**.
