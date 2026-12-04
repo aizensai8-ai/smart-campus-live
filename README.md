@@ -56,6 +56,9 @@ See it yourself: `git log before-hackathon..main --oneline`
   Passwords are stored only as salted PBKDF2 hashes; 5 wrong tries lock the name for 5 minutes
 - **Today's notice vs a saved fact**: a today-only notice about the same thing as a saved fact is read out with
   it ("Today's notice: ... Normally: ..."), so the small AI can't mix the two times
+- **Phones on any network** (`public_link.py`): one switch in the laptop's Phone QR window opens a free
+  Cloudflare link, so phones at home, on mobile data or on a friend's hotspot see live counts and can use
+  "Notify me when quiet (<30%)", without joining the laptop's hotspot. Count only: no video, no Admin.
 
 ## Final round setup
 
@@ -94,6 +97,9 @@ See it yourself: `git log before-hackathon..main --oneline`
 
 Other privacy details:
 - Phones that open the dashboard only ever see ghost outlines, never the real camera picture.
+- **Phones on any network** (off until the laptop turns it on): requests from remote phones (the page, live
+  counts, notices, their questions to the assistant and its answers) pass through Cloudflare. Camera video, the
+  Admin page and staff logins never do. The link closes when the app stops.
 - Changing Privacy mode, posting notices, the QR code and the ESP32 alert only work on the laptop itself.
 - Online mode falls back to the local model automatically if Gemini is offline or rate-limited.
 - The dashboard's fonts, GSAP and Lenis files are stored in `static/`, so the page itself never contacts
@@ -112,6 +118,11 @@ Other privacy details:
 
 It runs over plain HTTP on a local network: anyone on the same Wi-Fi can open the dashboard (by design),
 and traffic is not encrypted. Only head-counts and question text travel over it, never video.
+
+**Phones on any network** uses a second door, `127.0.0.1:8001`, that only the Cloudflare tunnel on the laptop
+can reach. Everything that arrives there is a visitor from the internet, never "this laptop", even though the
+tunnel connects from 127.0.0.1: Admin, staff login, the QR, camera video and the debug tools answer 404, staff
+data 403. The per-phone limit uses the phone's real address from Cloudflare. That link is https.
 
 ## Install (Windows)
 
@@ -175,7 +186,20 @@ With `(venv)` active, in the project folder:
   ```
 
 Open http://localhost:8000 on the laptop. Click **Phone QR** to open it on phones on the same Wi-Fi.
-Press `Ctrl + C` to stop. Only one copy can run at a time (it uses the camera and port 8000).
+Press `Ctrl + C` to stop. Only one copy can run at a time (it uses the camera and ports 8000 and 8001).
+
+### Phones on any network (optional)
+
+For phones that are not on the laptop's Wi-Fi or hotspot (at home, on mobile data, on a friend's hotspot):
+1. Install Cloudflare's free tunnel program once: `winget install --id Cloudflare.cloudflared`
+   (no Cloudflare account needed).
+2. On the laptop, click **Phone QR** and turn on **Phones on any network**. After 10-60 seconds the QR shows an
+   `https://....trycloudflare.com` link. Phones on any network can scan it.
+
+Only the laptop uses its internet connection: about 220 KB when a phone first opens the page, then about 8 KB a
+minute while it stays open (live counts every 5 seconds, no video). The link changes every time it is turned on,
+so a QR printed on paper works only until the app restarts. A fixed link needs a free Cloudflare account and
+your own domain (a "named tunnel"), not set up here.
 
 To make your own theme, copy a settings file and an info file and change the places, wording and facts.
 
@@ -198,8 +222,9 @@ python test_floor_map.py
 python test_latest_facts.py
 python test_voice_modes.py
 python test_staff_roles.py
+python test_public_link.py
 ```
-All seven run in a few seconds with no cameras and no internet, using temporary files (real accounts, facts and
+All eight run in a few seconds with no cameras and no internet, using temporary files (real accounts, facts and
 documents are never touched). They use a fake AI or none, so they do not need Ollama.
 
 ## Honest limitations
@@ -214,6 +239,8 @@ documents are never touched). They use a fake AI or none, so they do not need Ol
 - Tested on Windows only. Linux/macOS should work but are untested.
 - Staff logins are kept in memory: restarting the app logs everyone out. The `/admin` page opens only on the laptop.
 - Some firewalls or antivirus programs block phones from reaching port 8000 on hotspots; allow it if phones can't connect.
+- Phones on any network: the free Cloudflare link changes on every start, needs internet on the laptop, and some
+  college networks block it. "Notify me when quiet" works only while the page is open on the phone.
 - This is a hackathon project, not a certified safety or medical system.
 
 ## License

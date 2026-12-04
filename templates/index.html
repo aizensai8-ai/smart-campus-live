@@ -36,7 +36,7 @@
       setTimeout(function () { document.documentElement.classList.remove("motion-pending"); }, 3000);
     }
   </script>
-  <link rel="stylesheet" href="{{ url_for('static', path='style.css') }}?v=20261203z">
+  <link rel="stylesheet" href="{{ url_for('static', path='style.css') }}?v=20261204p7">
   <link rel="stylesheet" href="{{ url_for('static', path='theme.css') }}?v=20261204p5">
   <link rel="stylesheet" href="{{ url_for('static', path='showcase.css') }}?v=20261203z">
   <link rel="stylesheet" href="{{ url_for('static', path='floormap.css') }}?v=20261204j">
@@ -74,7 +74,7 @@
           <span id="ghost-label">{{ "Ghost view: ON" if ghost_view else "Blurred view" }}</span>
         </button>
         <button type="button" id="phone-link-btn" class="privacy-switch phone-link-btn"
-                title="Show offline QR code so phones on the same Wi-Fi can open this dashboard">
+                title="Show a QR code so phones can open this dashboard (same Wi-Fi, or any network with the internet link)">
           <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true">
             <rect x="5" y="2" width="14" height="20" rx="2" ry="2"></rect>
             <line x1="12" y1="18" x2="12.01" y2="18"></line>
@@ -377,7 +377,20 @@
       <article class="card" data-zone="{{ z.id }}" data-level="offline" data-spot="{{ 'true' if z.spot_mode else 'false' }}">
         <div class="video-mat">
           <div class="video-wrap">
+            {% if is_public %}
+            <div class="offline-cover remote-cover">
+              <div class="offline-ring">
+                <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true">
+                  <path d="M17 21v-2a4 4 0 0 0-4-4H5a4 4 0 0 0-4 4v2"></path><circle cx="9" cy="7" r="4"></circle>
+                  <path d="M23 21v-2a4 4 0 0 0-3-3.87"></path><path d="M16 3.13a4 4 0 0 1 0 7.75"></path>
+                </svg>
+              </div>
+              <div class="offline-title">{{ z.name }} &middot; live count</div>
+              <div class="offline-sub">Video stays on campus &middot; count updates every 5 seconds</div>
+            </div>
+            {% else %}
             <img src="/video/{{ z.id }}" alt="Live view of {{ z.name }}">
+            {% endif %}
             <div class="offline-cover">
               <div class="offline-ring">
                 <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true">
@@ -389,7 +402,7 @@
               <div class="offline-sub">Awaiting camera stream &middot; Auto-reconnecting</div>
             </div>
             <span class="badge" data-field="level">Starting&hellip;</span>
-            <span class="stream-mode-pill" data-field="mode">{{ "GHOST · 0 PX" if ghost_view else "BLURRED FEED" }}</span>
+            <span class="stream-mode-pill" data-field="mode">{{ "COUNT ONLY" if is_public else ("GHOST · 0 PX" if ghost_view else "BLURRED FEED") }}</span>
           </div>
         </div>
         <div class="card-body">
@@ -509,6 +522,13 @@
       <div class="qr-box"><img id="qr-img" alt="QR code to open dashboard on phone"></div>
       <div id="qr-url" class="qr-url">Loading address...</div>
       <p id="qr-note" class="qr-note">Point your phone camera at this QR code while on the same Wi-Fi or hotspot.</p>
+      <div class="qr-share">
+        <button type="button" id="share-switch" class="share-switch" role="switch" aria-checked="false">
+          <span class="share-knob" aria-hidden="true"></span>
+          <span>Phones on any network</span>
+        </button>
+        <p id="share-note" class="qr-share-note">Off. Turn on to share a secure https link through Cloudflare, so phones at home or on another hotspot can see live counts. No camera video, no Admin.</p>
+      </div>
       <button type="button" id="qr-done" class="voice-done">Close</button>
     </div>
   </div>
@@ -519,6 +539,8 @@
 
   <script src="{{ url_for('static', path='smart_wait.js') }}?v=20261129m"></script>
   <script>
+    // Opened through the internet link (Cloudflare tunnel): update less often, so the laptop's hotspot uses less data
+    const IS_PUBLIC = {{ "true" if is_public else "false" }};
     // Asks the server for the latest numbers every second and updates the page.
     const LEVEL_TEXT = { low: "Not busy", medium: "Getting busy", high: "Crowded", offline: "Standby" };
     const HINT_TEXT  = { low: "Good time to go", medium: "Filling up", high: "Try again later", offline: "Reconnecting stream..." };
@@ -618,7 +640,7 @@
       }
     }
     refresh();
-    setInterval(refresh, 1000);
+    setInterval(refresh, IS_PUBLIC ? 5000 : 1000);
 
     // Cursor-reactive Liquid Glass specular highlight across cards
     for (const glass of document.querySelectorAll(".stat, .panel-card, .card")) {
@@ -669,7 +691,7 @@
       }
     }
     refreshHistory();
-    setInterval(refreshHistory, 60000);
+    setInterval(refreshHistory, IS_PUBLIC ? 300000 : 60000);
 
     // Ask {{ assistant_name }}: show answers, read them aloud, and handle typed and spoken questions.
     let PRIVACY_MODE = {{ "true" if privacy_mode else "false" }};
@@ -710,7 +732,7 @@
       if (ghostLabel) ghostLabel.textContent = on ? "Ghost view: ON" : "Blurred view";
       document.body.classList.toggle("is-ghost", on);
       for (const pill of document.querySelectorAll('[data-field="mode"]')) {
-        pill.textContent = on ? "GHOST \u00b7 0 PX" : "BLURRED FEED";
+        pill.textContent = IS_PUBLIC ? "COUNT ONLY" : (on ? "GHOST · 0 PX" : "BLURRED FEED");
       }
     }
     showGhost(GHOST_VIEW);
@@ -1193,7 +1215,7 @@
     for (const btn of noticeList.querySelectorAll("[data-del]")) {
       btn.addEventListener("click", () => deleteNotice(btn.dataset.del));
     }
-    setInterval(refreshNotices, 10000);
+    setInterval(refreshNotices, IS_PUBLIC ? 30000 : 10000);
 
     // Interactive Plan My Visit timeline, understood-place chips, and live re-planning alerts
     const visitPlanCard = document.getElementById("visit-plan-card");
@@ -1758,21 +1780,62 @@
       document.getElementById("qr-done").addEventListener("click", closeQr);
       qrOverlay.addEventListener("click", (e) => { if (e.target === qrOverlay) closeQr(); });
 
-      phoneLinkBtn.addEventListener("click", async () => {
-        qrUrl.textContent = "Finding Wi-Fi address...";
-        qrNote.textContent = "Point your phone camera at this QR code while on the same Wi-Fi or hotspot.";
-        qrOverlay.classList.remove("hidden");
+      const shareSwitch = document.getElementById("share-switch");
+      const shareNote = document.getElementById("share-note");
+      const SHARE_OFF_NOTE = shareNote.textContent;
+      let shareTimer = null;
+
+      function showShare(link) {
+        const on = link.status === "on", starting = link.status === "starting";
+        shareSwitch.setAttribute("aria-checked", on || starting ? "true" : "false");
+        shareSwitch.classList.toggle("on", on || starting);
+        shareSwitch.disabled = !link.installed;
+        if (!link.installed) shareNote.textContent = "Needs the free cloudflared program on this laptop.";
+        else if (on) shareNote.textContent = "On. This link works on any network (home Wi-Fi, mobile data, a friend's hotspot). It changes each time you turn it on.";
+        else if (starting) shareNote.textContent = "Connecting to Cloudflare and checking the link... (10-60 seconds)";
+        else if (link.status === "error") shareNote.textContent = "Not connected: " + link.error;
+        else shareNote.textContent = SHARE_OFF_NOTE;
+      }
+
+      async function loadQr() {
         try {
           const response = await fetch("/api/qr", { cache: "no-store" });
           const data = await response.json();
           qrImg.src = data.qr_uri || "";
           qrUrl.textContent = data.url || "";
-          if (!data.wifi_ready) {
-            qrNote.textContent = "Connect this laptop to Wi-Fi or your phone hotspot, then tap Phone link again for the shareable link.";
+          const link = data.public_link || {};
+          showShare(link);
+          if (link.status === "on") {
+            qrNote.textContent = "Scan from anywhere: any Wi-Fi or mobile data works. Phones do NOT need to join this laptop's hotspot.";
+          } else if (!data.wifi_ready) {
+            qrNote.textContent = "Connect this laptop to Wi-Fi or your phone hotspot, then tap Phone QR again for the shareable link.";
+          } else {
+            qrNote.textContent = "Point your phone camera at this QR code while on the same Wi-Fi or hotspot.";
           }
+          clearTimeout(shareTimer);
+          if (link.status === "starting" && !qrOverlay.classList.contains("hidden")) shareTimer = setTimeout(loadQr, 1500);
         } catch (error) {
           qrUrl.textContent = "Could not load phone link.";
         }
+      }
+
+      shareSwitch.addEventListener("click", async () => {
+        const turnOn = shareSwitch.getAttribute("aria-checked") !== "true";
+        shareSwitch.disabled = true;
+        try {
+          const response = await fetch("/api/public_link", {
+            method: "POST", headers: { "Content-Type": "application/json" }, body: JSON.stringify({ on: turnOn }),
+          });
+          showShare(await response.json());
+        } catch (error) { /* loadQr shows the real state */ }
+        loadQr();
+      });
+
+      phoneLinkBtn.addEventListener("click", async () => {
+        qrUrl.textContent = "Finding Wi-Fi address...";
+        qrNote.textContent = "Point your phone camera at this QR code while on the same Wi-Fi or hotspot.";
+        qrOverlay.classList.remove("hidden");
+        loadQr();
       });
     }
   </script>

@@ -9,12 +9,21 @@ What it blocks:
 3. Huge uploads that could fill the disk or memory.
 4. One phone spamming the AI help desk (ask / voice / speak) and slowing it for everyone.
 It also adds safe browser headers to every reply (no framing, no MIME guessing, no referrer).
+
+The "public door" (public_link.py): phones outside the college Wi-Fi reach the app through a Cloudflare
+tunnel, which connects to a second port that listens on this laptop only (127.0.0.1:8001). Everything that
+comes in on that port is treated as a visitor from the internet, never as "this laptop":
+- its real phone address comes from Cloudflare's CF-Connecting-IP header (only trusted on that port),
+- it can never open the Admin page, staff logins, the QR, the debug tools or the camera video,
+- its replies are gzip-compressed, so the laptop's mobile hotspot sends fewer bytes.
 """
 
 import ipaddress
 import time
 from collections import defaultdict, deque
 from urllib.parse import urlsplit
+
+from starlette.middleware.gzip import GZipMiddleware
 
 LOCAL_IPS = ("127.0.0.1", "::1")
 UNSAFE_METHODS = {"POST", "PUT", "PATCH", "DELETE"}
@@ -27,6 +36,12 @@ SAFE_HEADERS = [
     (b"x-frame-options", b"DENY"),
     (b"referrer-policy", b"no-referrer"),
 ]
+PUBLIC_FLAG = "smart_campus_public"          # set on every request that came in through the public door
+PUBLIC_HOST_ENDINGS = (".trycloudflare.com",)  # Cloudflare's free "quick tunnel" addresses
+# Never reachable through the public door (also refused inside app.py; this is the second lock).
+PUBLIC_BLOCKED = ("/admin", "/video/", "/debug/", "/api/qr", "/api/public_link", "/api/login", "/api/logout",
+                  "/api/me", "/api/staff", "/api/privacy", "/api/ghost", "/api/alert", "/api/buzzer")
+PUBLIC_STATIC_CACHE = [(b"cache-control", b"public, max-age=3600")]   # page files: style, scripts, fonts
 # Documents may be shown inside our own "cited passage" page (same site only); every other reply: no framing at all.
 DOCUMENT_HEADERS = [h if h[0] != b"x-frame-options" else (b"x-frame-options", b"SAMEORIGIN") for h in SAFE_HEADERS]
 
@@ -39,8 +54,10 @@ def _host_name(host_header):
         return ""
 
 
-def _is_allowed_host(host_header):
+def _is_allowed_host(host_header, public=False, public_hosts=()):
     name = _host_name(host_header)
+    if public:                                # the public door answers only to the tunnel's own address
+        return bool(name) and (name.endswith(PUBLIC_HOST_ENDINGS) or name in public_hosts)
     if name == "localhost":
         return True
     try:
@@ -50,9 +67,22 @@ def _is_allowed_host(host_header):
         return False
 
 
+def _visitor_ip(headers):
+    """The phone's real address, as Cloudflare reports it. Never "this laptop", whatever the header says."""
+    ip = headers.get("cf-connecting-ip", "").strip()
+    try:
+        ipaddress.ip_address(ip)
+    except ValueError:
+        return "internet"
+    return "internet" if ip in LOCAL_IPS else ip
+
+
 class SecurityGuard:
-    def __init__(self, app):
+    def __init__(self, app, public_port=None, public_hosts=()):
         self.app = app
+        self.public_app = GZipMiddleware(app, minimum_size=600)   # smaller replies over the mobile hotspot
+        self.public_port = public_port
+        self.public_hosts = {h.lower() for h in public_hosts}
         self.recent = defaultdict(deque)      # phone IP -> times of its recent AI requests (memory only)
 
     async def __call__(self, scope, receive, send):
@@ -64,10 +94,17 @@ class SecurityGuard:
         path = scope.get("path", "")
         client_ip = (scope.get("client") or ("", 0))[0]
         host = headers.get("host", "")
+        public = bool(self.public_port) and (scope.get("server") or ("", 0))[1] == self.public_port
+        if public:
+            client_ip = _visitor_ip(headers)
+            scope["client"] = (client_ip, 0)  # so the app never mistakes a visitor for this laptop
+            scope[PUBLIC_FLAG] = True
 
         problem = None
-        if not _is_allowed_host(host):
+        if not _is_allowed_host(host, public, self.public_hosts):
             problem = (400, "Please open this app by its IP address or localhost.")
+        elif public and path.startswith(PUBLIC_BLOCKED):
+            problem = (404, "Not available over the internet link.")
         elif method in UNSAFE_METHODS and not self._same_site(headers, host):
             problem = (403, "Requests from other websites are blocked.")
         elif self._too_big(headers, path):
@@ -81,10 +118,12 @@ class SecurityGuard:
         async def send_with_headers(message):
             if message["type"] == "http.response.start":
                 extra = DOCUMENT_HEADERS if path.startswith("/documents/") else SAFE_HEADERS
+                if public and path.startswith("/static/"):
+                    extra = extra + PUBLIC_STATIC_CACHE   # Cloudflare / the phone keep a copy: less hotspot data
                 message["headers"] = list(message.get("headers", [])) + extra
             await send(message)
 
-        return await self.app(scope, receive, send_with_headers)
+        return await (self.public_app if public else self.app)(scope, receive, send_with_headers)
 
     @staticmethod
     def _same_site(headers, host):

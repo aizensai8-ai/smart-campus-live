@@ -14,6 +14,11 @@ and serves the website:
   /api/ask          -> "Ask Bella": answers a typed question using live data + campus_info.txt
   /api/voice        -> same, but for a spoken question (turned into text on this laptop by voice.py)
   /api/speak        -> an answer read aloud: Kokoro (Rabbit voice) on this laptop (tts.py)
+
+Two doors, one app:
+  port 8000 (all networks)  -> this laptop and phones on the same Wi-Fi/hotspot, exactly as before
+  port 8001 (this laptop only) -> the "public door" for the Cloudflare tunnel (public_link.py): phones on any
+                               network. Never Admin, never camera video, slower live updates (security.py)
 """
 
 import asyncio
@@ -61,12 +66,13 @@ import kokoro_tts                       # noqa: E402
 import latest_facts                     # noqa: E402
 import notices                          # noqa: E402
 import planner                          # noqa: E402
+import public_link                      # noqa: E402
 import rag                              # noqa: E402
 import staff                            # noqa: E402
 import tts                              # noqa: E402
 import voice                            # noqa: E402
 from detector import Zone                # noqa: E402
-from security import SecurityGuard       # noqa: E402
+from security import PUBLIC_FLAG, SecurityGuard   # noqa: E402
 
 # Theme: "python app.py" uses settings.json, "python app.py hospital" uses settings_hospital.json, and so on
 THEME = sys.argv[1].strip().lower() if len(sys.argv) > 1 else ""
@@ -87,6 +93,8 @@ history.use_file(BASE_DIR / SETTINGS.get("history_file", "crowd_history.db"))
 notices.use_file(BASE_DIR / (f"notices_{THEME}.json" if THEME else "notices_campus.json"))
 latest_facts.use_file(BASE_DIR / (f"latest_facts_{THEME}.json" if THEME else "latest_facts_campus.json"))
 staff.use_file(BASE_DIR / (f"staff_accounts_{THEME}.json" if THEME else "staff_accounts_campus.json"))
+PORT = int(SETTINGS.get("port", 8000))
+PUBLIC_PORT = int(SETTINGS.get("public_port", PORT + 1))   # the tunnel's door; listens on 127.0.0.1 only
 
 # Private details (camera logins, later the Gemini key) live in the .env file, which never goes to GitHub.
 # In settings.json, write them as ${NAME} and they get filled in here.
@@ -120,7 +128,8 @@ async def lifespan(app):
     voice.preload(SETTINGS.get("voice_model", "small"))
     kokoro_tts.preload()
     yield
-    # When the website stops: stop the workers and release the cameras
+    # When the website stops: close the internet link, stop the workers and release the cameras
+    public_link.stop()
     if recorder:
         recorder.stop()
     for zone in zones.values():
@@ -129,13 +138,19 @@ async def lifespan(app):
 
 app = FastAPI(title=SETTINGS.get("site_name", "Smart Campus Live"), lifespan=lifespan,
               docs_url=None, redoc_url=None, openapi_url=None)   # no public map of every route
-app.add_middleware(SecurityGuard)
+app.add_middleware(SecurityGuard, public_port=PUBLIC_PORT, public_hosts=SETTINGS.get("public_hosts", []))
 app.mount("/static", StaticFiles(directory=BASE_DIR / "static"), name="static")
 templates = Jinja2Templates(directory=BASE_DIR / "templates")
 
 
+def _is_public(request: Request):
+    """True when the request came through the Cloudflare tunnel (the public door), from any network."""
+    return bool(request.scope.get(PUBLIC_FLAG))
+
+
 def _is_local_request(request: Request):
-    return request.client is not None and request.client.host in ("127.0.0.1", "::1")
+    return (not _is_public(request) and request.client is not None
+            and request.client.host in ("127.0.0.1", "::1"))
 
 
 _debug_counts = {}  # In-memory live count overrides for local testing (cleared on restart; never written to disk)
@@ -188,6 +203,7 @@ async def dashboard(request: Request):
         "ghost_view": bool(SETTINGS.get("ghost_view", False)) if is_local else True,
         "notices": notices.list_notices(),
         "is_local": is_local,
+        "is_public": _is_public(request),
         # For the hero campus map: places without a camera (office, shop) are shown as plain stops
         "map_places": [{"id": str(p.get("id", "")), "name": str(p.get("name", ""))}
                        for p in SETTINGS.get("visit_places", [])][:4],
@@ -302,12 +318,32 @@ def set_ghost(change: PrivacyRequest, request: Request):
 def phone_qr(request: Request):
     if not _is_local_request(request):
         raise HTTPException(status_code=403, detail="Phone QR code is only available on the laptop itself")
-    port = int(SETTINGS.get("port", 8000))
     address = this_laptops_address()
     wifi_ready = bool(address and not address.startswith("127."))
-    url = f"http://{address}:{port}" if wifi_ready else f"http://localhost:{port}"
+    link = public_link.status()
+    if link["status"] == "on" and link["url"]:
+        url = link["url"]                      # works on any network, not only this Wi-Fi
+    else:
+        url = f"http://{address}:{PORT}" if wifi_ready else f"http://localhost:{PORT}"
     qr_uri = segno.make(url).svg_data_uri(scale=6, border=2, dark="#141413", light="#ffffff")
-    return {"url": url, "wifi_ready": wifi_ready, "qr_uri": qr_uri}
+    return {"url": url, "wifi_ready": wifi_ready, "qr_uri": qr_uri, "public_link": link}
+
+
+class SwitchRequest(BaseModel):
+    on: bool
+
+
+@app.get("/api/public_link")
+def public_link_status(request: Request):
+    _laptop_only(request, "The internet link")
+    return public_link.status()
+
+
+@app.post("/api/public_link")
+def public_link_switch(change: SwitchRequest, request: Request):
+    """Laptop only: open or close the Cloudflare tunnel so phones on any network can see the dashboard."""
+    _laptop_only(request, "The internet link")
+    return public_link.start(PUBLIC_PORT) if change.on else public_link.stop()
 
 
 class NoticeRequest(BaseModel):
@@ -804,7 +840,7 @@ def buzzer_test(choice: BuzzerChoice, request: Request):
 @app.get("/video/{zone_id}")
 async def video(zone_id: str, request: Request):
     zone = zones.get(zone_id)
-    if zone is None:
+    if zone is None or _is_public(request):   # no video over the internet link: counts only (hotspot data)
         raise HTTPException(status_code=404, detail="Unknown place")
     ghost_only = not _is_local_request(request)
 
@@ -846,6 +882,16 @@ def this_laptops_address():
     return None
 
 
+def _listening_socket(host, port):
+    """One door for the web server. Made here so one server can listen on two ports (8000 and 8001)."""
+    sock = socket.socket(socket.AF_INET, socket.SOCK_STREAM)
+    if sys.platform != "win32":
+        sock.setsockopt(socket.SOL_SOCKET, socket.SO_REUSEADDR, 1)
+    sock.bind((host, port))
+    sock.set_inheritable(True)
+    return sock
+
+
 def _port_in_use(port):
     with socket.socket(socket.AF_INET, socket.SOCK_STREAM) as probe:
         probe.settimeout(0.5)
@@ -853,9 +899,10 @@ def _port_in_use(port):
 
 
 if __name__ == "__main__":
-    port = int(SETTINGS.get("port", 8000))
-    if _port_in_use(port):
-        print(f"\nSmart Campus Live is ALREADY RUNNING in another window (port {port} is busy).")
+    port = PORT
+    if _port_in_use(port) or _port_in_use(PUBLIC_PORT):
+        busy = port if _port_in_use(port) else PUBLIC_PORT
+        print(f"\nSmart Campus Live is ALREADY RUNNING in another window (port {busy} is busy).")
         print(f"Just open http://localhost:{port} - or stop the other window with Ctrl + C, then start again.\n")
         raise SystemExit(1)
     print(f"\nTheme: {SETTINGS.get('site_name')}  (settings file: {SETTINGS_FILE.name})")
@@ -863,14 +910,17 @@ if __name__ == "__main__":
     address = this_laptops_address()
     if address:
         print(f"Open on phones (same Wi-Fi):  http://{address}:{port}")
+    print('Open on phones (any network): turn on "Phones on any network" in the Phone QR window')
     print("To stop: click here and press Ctrl + C\n")
-    server = uvicorn.Server(uvicorn.Config(app, host="0.0.0.0", port=port,
-                                           timeout_graceful_shutdown=3, log_level="warning"))
+    server = uvicorn.Server(uvicorn.Config(app, timeout_graceful_shutdown=3, log_level="warning"))
+    doors = [_listening_socket("0.0.0.0", port),            # this laptop + same Wi-Fi
+             _listening_socket("127.0.0.1", PUBLIC_PORT)]    # the tunnel only (never reachable from Wi-Fi)
     try:
-        server.run()
+        server.run(sockets=doors)
     except KeyboardInterrupt:
         pass
     finally:
+        public_link.stop()
         if recorder:
             recorder.stop()
         for zone in zones.values():
