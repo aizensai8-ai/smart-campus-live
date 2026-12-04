@@ -24,6 +24,7 @@ Two doors, one app:
 import asyncio
 import json
 import logging
+import math
 import os
 import socket
 import sys
@@ -137,7 +138,8 @@ async def lifespan(app):
 
 
 app = FastAPI(title=SETTINGS.get("site_name", "Smart Campus Live"), lifespan=lifespan,
-              docs_url=None, redoc_url=None, openapi_url=None)   # no public map of every route
+              docs_url=None, redoc_url=None, openapi_url=None,   # no public map of every route
+              telemetry={"auto_configure": False})   # never send usage data out, even if OTEL_* is set
 app.add_middleware(SecurityGuard, public_port=PUBLIC_PORT, public_hosts=SETTINGS.get("public_hosts", []))
 app.mount("/static", StaticFiles(directory=BASE_DIR / "static"), name="static")
 templates = Jinja2Templates(directory=BASE_DIR / "templates")
@@ -237,6 +239,7 @@ def zone_history(zone_id: str, hours: float = 3):
     zone = zones.get(zone_id)
     if zone is None:
         raise HTTPException(status_code=404, detail="Unknown place")
+    hours = hours if math.isfinite(hours) else 3   # "?hours=nan" used to crash this page (500)
     return history.summary(zone_id, zone.capacity, min(max(hours, 0.5), 24))
 
 
@@ -435,6 +438,11 @@ def _me(user):
             "my_areas": staff.all_areas() if user and user["role"] == "admin" else (user or {}).get("areas", [])}
 
 
+def _accounts_readable():
+    if staff.is_damaged():
+        raise HTTPException(status_code=503, detail=staff.DAMAGED.format(name=staff.ACCOUNTS_FILE.name))
+
+
 @app.get("/api/me")
 def who_am_i(request: Request):
     _laptop_only(request, "The Admin page")
@@ -451,6 +459,7 @@ def _logged_in(response: Response, token, user):
 @app.post("/api/login")
 def staff_login(item: LoginRequest, request: Request, response: Response):
     _laptop_only(request, "Staff login")
+    _accounts_readable()
     try:
         token = staff.login(item.username, item.password)
     except staff.TooManyTries:
@@ -471,6 +480,7 @@ def staff_logout(request: Request, response: Response):
 def staff_setup(item: AccountRequest, request: Request, response: Response):
     """The very first account: the Admin. Only while there are no accounts (the laptop is still in setup mode)."""
     _laptop_only(request, "Staff setup")
+    _accounts_readable()
     if staff.has_accounts():
         raise HTTPException(status_code=409, detail="The Admin account already exists. Log in instead.")
     try:

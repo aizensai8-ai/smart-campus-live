@@ -19,6 +19,7 @@ import hashlib
 import json
 import logging
 import math
+import os
 import re
 import threading
 import time
@@ -62,11 +63,16 @@ def documents_dir(settings):
     return folder
 
 
+_WINDOWS_DEVICES = {"CON", "PRN", "AUX", "NUL"} | {f"{kind}{n}" for kind in ("COM", "LPT") for n in range(1, 10)}
+
+
 def safe_name(name):
     """Keeps only a plain file name (no folders) with safe characters and an allowed type."""
     name = Path(str(name or "")).name
     name = re.sub(r"[^A-Za-z0-9 ._()&-]", "_", name).strip(" .")
     if not name or Path(name).suffix.lower() not in ALLOWED_TYPES or name.startswith("."):
+        return None
+    if name.split(".")[0].strip().upper() in _WINDOWS_DEVICES:   # "CON.pdf" is a device on Windows, not a file
         return None
     return name[:120]
 
@@ -813,6 +819,13 @@ def document_path(settings, name):
 
 # ---------- who is in charge of each document (staff areas) ----------
 
+def _save_json(path, data, **dump_options):
+    """Writes a new file first, then swaps it in: a crash mid-save never leaves half a file."""
+    temp = path.with_name(path.name + ".tmp")
+    temp.write_text(json.dumps(data, ensure_ascii=False, **dump_options), encoding="utf-8")
+    os.replace(temp, path)
+
+
 def _areas_file(settings):
     return BASE_DIR / f"document_areas_{theme_name(settings)}.json"
 
@@ -834,7 +847,7 @@ def set_document_area(settings, name, area):
         else:
             data.pop(name, None)
         if data:
-            _areas_file(settings).write_text(json.dumps(data, indent=1, ensure_ascii=False), encoding="utf-8")
+            _save_json(_areas_file(settings), data, indent=1)
         elif _areas_file(settings).exists():
             _areas_file(settings).unlink()      # nothing handed to anyone: no file left behind
 
@@ -867,7 +880,7 @@ def log_unanswered(settings, question):
             items = []
         items.insert(0, {"question": " ".join(question.split())[:300], "time": time.strftime("%d %b %I:%M %p")})
         try:
-            path.write_text(json.dumps(items[:200], ensure_ascii=False, indent=1), encoding="utf-8")
+            _save_json(path, items[:200], indent=1)
         except OSError:
             pass
 
@@ -889,7 +902,7 @@ def remove_unanswered(settings, question):
         kept = [q for q in items if " ".join(q.get("question", "").lower().split()) != key]
         if len(kept) != len(items):
             try:
-                path.write_text(json.dumps(kept, ensure_ascii=False, indent=1), encoding="utf-8")
+                _save_json(path, kept, indent=1)
             except OSError:
                 pass
     return len(items) - len(kept)

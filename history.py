@@ -72,8 +72,11 @@ class Recorder(threading.Thread):
                 rows = [(zone_id, now, round(sum(counts) / len(counts), 2), capacities[zone_id])
                         for zone_id, counts in samples.items() if counts]
                 if rows:
-                    with closing(_connect()) as db, db:
-                        db.executemany("INSERT INTO counts VALUES (?, ?, ?, ?)", rows)
+                    try:
+                        with closing(_connect()) as db, db:
+                            db.executemany("INSERT INTO counts VALUES (?, ?, ?, ?)", rows)
+                    except sqlite3.Error as error:  # one failed save must not stop the history for good
+                        print(f"[History] Could not save this minute ({type(error).__name__}); trying again next minute")
                 samples = {}
                 last_save = time.time()
 

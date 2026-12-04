@@ -223,8 +223,9 @@ python test_latest_facts.py
 python test_voice_modes.py
 python test_staff_roles.py
 python test_public_link.py
+python test_audit_fixes.py
 ```
-All eight run in a few seconds with no cameras and no internet, using temporary files (real accounts, facts and
+All nine run in a few seconds with no cameras and no internet, using temporary files (real accounts, facts and
 documents are never touched). They use a fake AI or none, so they do not need Ollama.
 
 ## Honest limitations

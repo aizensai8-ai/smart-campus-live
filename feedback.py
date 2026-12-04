@@ -7,6 +7,7 @@ One small JSON file per theme (feedback_campus.json), kept on this laptop.
 """
 
 import json
+import os
 import threading
 import time
 from pathlib import Path
@@ -44,7 +45,9 @@ def record(settings, vote, kind):
         data = _read(path)
         data[kind][vote] = int(data[kind].get(vote, 0)) + 1
         try:
-            path.write_text(json.dumps(data, indent=1), encoding="utf-8")
+            temp = path.with_name(path.name + ".tmp")
+            temp.write_text(json.dumps(data, indent=1), encoding="utf-8")
+            os.replace(temp, path)
         except OSError:
             pass
     return totals(settings)

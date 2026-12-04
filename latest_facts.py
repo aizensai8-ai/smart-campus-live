@@ -9,6 +9,7 @@ only what staff choose to publish to every visitor.
 """
 
 import json
+import os
 import threading
 import time
 from datetime import date, timedelta
@@ -42,7 +43,9 @@ def _read_all():
 
 
 def _write_all(items):
-    FACTS_FILE.write_text(json.dumps(items, indent=2, ensure_ascii=False), encoding="utf-8")
+    temp = FACTS_FILE.with_name(FACTS_FILE.name + ".tmp")       # a crash mid-save never leaves half a file
+    temp.write_text(json.dumps(items, indent=2, ensure_ascii=False), encoding="utf-8")
+    os.replace(temp, FACTS_FILE)
 
 
 def _clean(text, limit):

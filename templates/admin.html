@@ -495,7 +495,8 @@
       document.getElementById("eval-madeup").textContent = `${s.made_up}/${s.out_of_scope}`;
       document.getElementById("eval-refusals").textContent = `${s.safe_refusals}/${s.out_of_scope}`;
       document.querySelector(".eval-stat.is-bad").classList.toggle("is-zero", s.made_up === 0);
-      evalWhen.textContent = `Last run: ${result.time} · ${result.mode} · ${result.seconds} s`;
+      evalWhen.textContent = `Last run: ${result.time} · ${result.mode} · ${result.seconds} s` +
+        (s.office_answered ? ` · ${s.office_answered} "not in the documents" question(s) now have an office answer` : "");
       const list = document.getElementById("eval-rows");
       list.replaceChildren();
       for (const r of result.rows) {
@@ -503,12 +504,12 @@
         if (r.kind === "answerable") {
           verdict = (r.correct ? "✓ answer" : (r.refused ? "✗ refused" : "✗ answer")) + " · " + (r.citation_ok ? "✓ citation" : "✗ citation");
         } else {
-          verdict = r.safe_refusal ? "✓ refused safely" : "✗ made up an answer";
+          verdict = r.safe_refusal ? "✓ refused safely" : (r.office_answer ? "✓ office answer, read word for word" : "✗ made up an answer");
         }
         const sub = `${verdict} · expected: ${r.expected}` + (r.source_expected ? ` (${r.source_expected})` : "") +
           ` · got: ${r.answer.slice(0, 160)}` + (r.cited.length ? ` · cited: ${r.cited.join("; ")}` : "");
         const li = row(`${r.id}. ${r.question}`, sub);
-        li.classList.add((r.kind === "answerable" ? r.correct && r.citation_ok : r.safe_refusal) ? "eval-pass" : "eval-fail");
+        li.classList.add((r.kind === "answerable" ? r.correct && r.citation_ok : !r.made_up) ? "eval-pass" : "eval-fail");
         list.appendChild(li);
       }
       document.getElementById("eval-details").hidden = false;

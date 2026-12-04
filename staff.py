@@ -10,11 +10,16 @@ staff.py - staff accounts, logins and "areas" (who may change what) for the Admi
 Passwords are never stored: only a salted PBKDF2-SHA256 hash (Python's own hashlib, nothing installed).
 Logins live in memory (gone when the app restarts) and end after SESSION_HOURS. 5 wrong passwords for one name
 lock that name for 5 minutes. One file per theme (staff_accounts_campus.json), kept out of Git.
+
+If that file is damaged (cannot be read), the app does NOT fall back to setup mode (that would give the laptop
+Admin powers with no login): logins stop working until the file is fixed or restored, and a message says so.
+Saving writes a new file first and then swaps it in, so a crash mid-save never leaves half a file.
 """
 
 import hashlib
 import hmac
 import json
+import os
 import re
 import secrets
 import threading
@@ -40,6 +45,14 @@ class TooManyTries(Exception):
     pass
 
 
+class DamagedFile(ValueError):
+    pass
+
+
+DAMAGED = ("The staff accounts file ({name}) is damaged, so all logins are locked. Restore it from a backup, or "
+           "delete it on purpose to start again with a new Admin account.")
+
+
 def use_file(path):
     """Each theme (campus, hospital...) keeps its own staff accounts."""
     global ACCOUNTS_FILE
@@ -47,15 +60,30 @@ def use_file(path):
 
 
 def _read():
-    try:
-        data = json.loads(ACCOUNTS_FILE.read_text(encoding="utf-8")) if ACCOUNTS_FILE.exists() else []
-    except (ValueError, OSError):
+    """The saved accounts. Raises DamagedFile if the file exists but cannot be read (never "no accounts")."""
+    if not ACCOUNTS_FILE.exists():
         return []
-    return [a for a in data if isinstance(a, dict) and a.get("username") and a.get("hash")] if isinstance(data, list) else []
+    try:
+        data = json.loads(ACCOUNTS_FILE.read_text(encoding="utf-8"))
+    except (ValueError, OSError):
+        data = None
+    if not isinstance(data, list):
+        raise DamagedFile(DAMAGED.format(name=ACCOUNTS_FILE.name))
+    return [a for a in data if isinstance(a, dict) and a.get("username") and a.get("hash") and a.get("salt")]
 
 
 def _write(items):
-    ACCOUNTS_FILE.write_text(json.dumps(items, indent=2, ensure_ascii=False), encoding="utf-8")
+    temp = ACCOUNTS_FILE.with_name(ACCOUNTS_FILE.name + ".tmp")
+    temp.write_text(json.dumps(items, indent=2, ensure_ascii=False), encoding="utf-8")
+    os.replace(temp, ACCOUNTS_FILE)
+
+
+def is_damaged():
+    try:
+        _read()
+        return False
+    except DamagedFile:
+        return True
 
 
 def _hash(password, salt):
@@ -90,13 +118,21 @@ def _check_fields(username, name, role, areas, password=None):
 
 
 def has_accounts():
+    """True when logins are needed. A damaged file counts as "yes" (locked), never as setup mode."""
     with _lock:
-        return bool(_read())
+        try:
+            return bool(_read())
+        except DamagedFile:
+            print("[Staff] " + DAMAGED.format(name=ACCOUNTS_FILE.name))
+            return True
 
 
 def list_accounts():
     with _lock:
-        return [_public(a) for a in _read()]
+        try:
+            return [_public(a) for a in _read()]
+        except DamagedFile:
+            return []
 
 
 def all_areas():
@@ -164,7 +200,10 @@ def login(username, password):
         _failed[username] = recent
         if len(recent) >= MAX_TRIES:
             raise TooManyTries()
-        account = next((a for a in _read() if a["username"] == username), None)
+        try:
+            account = next((a for a in _read() if a["username"] == username), None)
+        except DamagedFile:
+            account = None
         good = account is not None and hmac.compare_digest(_hash(password or "", account["salt"]), account["hash"])
         if not good:
             recent.append(now)
@@ -192,7 +231,10 @@ def user_for(token):
         if time.time() > expires:
             _sessions.pop(token, None)
             return None
-        account = next((a for a in _read() if a["username"] == username), None)
+        try:
+            account = next((a for a in _read() if a["username"] == username), None)
+        except DamagedFile:
+            return None
     return _public(account) if account else None
 
 

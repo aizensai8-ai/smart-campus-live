@@ -23,6 +23,7 @@ import time
 from collections import defaultdict, deque
 from urllib.parse import urlsplit
 
+from starlette.exceptions import HTTPException
 from starlette.middleware.gzip import GZipMiddleware
 
 LOCAL_IPS = ("127.0.0.1", "::1")
@@ -65,6 +66,32 @@ def _is_allowed_host(host_header, public=False, public_hosts=()):
         return True
     except ValueError:
         return False
+
+
+class BodyTooLarge(HTTPException):
+    """Raised while the app reads a request body that grows past the limit (FastAPI turns it into a 413 reply)."""
+    def __init__(self):
+        super().__init__(status_code=413, detail="Upload too large.")
+
+
+def _size_limit(path):
+    return MAX_VOICE_BYTES if path in ("/api/voice", "/api/documents") else MAX_BODY_BYTES
+
+
+def _capped(receive, limit):
+    """Counts the body bytes as the app reads them. Needed because a request sent in pieces ("chunked") has no
+    Content-Length to check first: without this, one request could push 40 MB into memory."""
+    seen = 0
+
+    async def capped_receive():
+        nonlocal seen
+        message = await receive()
+        if message["type"] == "http.request":
+            seen += len(message.get("body", b""))
+            if seen > limit:
+                raise BodyTooLarge()
+        return message
+    return capped_receive
 
 
 def _visitor_ip(headers):
@@ -123,6 +150,8 @@ class SecurityGuard:
                 message["headers"] = list(message.get("headers", [])) + extra
             await send(message)
 
+        if method in UNSAFE_METHODS:
+            receive = _capped(receive, _size_limit(path))
         return await (self.public_app if public else self.app)(scope, receive, send_with_headers)
 
     @staticmethod
@@ -140,7 +169,7 @@ class SecurityGuard:
             size = int(headers.get("content-length", "0") or 0)
         except ValueError:
             return True
-        return size > (MAX_VOICE_BYTES if path in ("/api/voice", "/api/documents") else MAX_BODY_BYTES)
+        return size > _size_limit(path)
 
     def _over_limit(self, client_ip):
         now = time.monotonic()
@@ -150,8 +179,8 @@ class SecurityGuard:
         if len(times) >= LIMIT_PER_MINUTE:
             return True
         times.append(now)
-        if len(self.recent) > 500:            # forget idle devices so memory stays small
-            for ip in [ip for ip, t in self.recent.items() if not t]:
+        if len(self.recent) > 500:            # forget devices idle for a minute, so memory stays small
+            for ip in [ip for ip, t in self.recent.items() if not t or now - t[-1] > 60]:
                 del self.recent[ip]
         return False
 

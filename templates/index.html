@@ -836,6 +836,13 @@
       return true;
     }
 
+    // The server said no (too many questions, too long...): show its reason instead of an empty answer.
+    function serverRefusal(data) {
+      const error = new Error((data && typeof data.detail === "string" && data.detail) || "Something went wrong. Please try again.");
+      error.fromServer = true;
+      return error;
+    }
+
     function showAnswer(text, source, note, citations) {
       askBox.classList.remove("hidden");
       resetVote(source, text);
@@ -1530,13 +1537,14 @@
         });
         clearTimeout(timer);
         const data = await response.json();
+        if (!response.ok) throw serverRefusal(data);   // e.g. "Too many questions from this device"
         showAnswer(data.answer, data.source, data.note, data.citations);
         if (data.plan) showVisitPlan(data.plan);
         if (data.watch_zone && window.SmartWait) {
           window.SmartWait.add(data.watch_zone, data.watch_zone_name);
         }
       } catch (error) {
-        showAnswer("Couldn't reach the Smart Campus server.", "");
+        showAnswer(error && error.fromServer ? error.message : "Couldn't reach the Smart Campus server.", "");
       }
       if (askSection) askSection.classList.remove("is-thinking");
       button.disabled = false;
@@ -1680,6 +1688,7 @@
           if (myRun !== voiceRunId) return;
 
           const data = await response.json();
+          if (!response.ok) throw serverRefusal(data);   // too many questions, recording too long...
           document.getElementById("ask-input").value = data.question || "";
           showAnswer(data.answer, data.source, data.note, data.citations);
           if (data.plan) showVisitPlan(data.plan);
@@ -1714,8 +1723,8 @@
         } catch (error) {
           voiceController = null;
           if (myRun !== voiceRunId) return;
-          const errMsg = "Couldn't reach the Smart Campus server.";
-          setOrbState("error", "Connection issue");
+          const errMsg = error && error.fromServer ? error.message : "Couldn't reach the Smart Campus server.";
+          setOrbState("error", error && error.fromServer ? "Please wait" : "Connection issue");
           voiceReply.textContent = errMsg;
           voiceReply.classList.remove("hidden");
           voiceAgain.classList.remove("hidden");

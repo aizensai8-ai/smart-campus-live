@@ -49,6 +49,12 @@ def _refused(out):
     return bool(out.get("not_found")) or rag.is_not_found(out.get("answer", ""))
 
 
+def _office_answer(out):
+    """The office / staff typed this answer on the Admin page and Bella read it out word for word (no AI).
+    An "out of scope" test question the office has since answered is not a made-up answer."""
+    return out.get("source") == "latest" and any(c.get("latest") for c in out.get("citations", []))
+
+
 def _citation_ok(cites, sources):
     for c in cites or []:
         for s in sources:
@@ -71,7 +77,8 @@ def score_one(q, out):
             f"{s['doc']}" + (f" p{s['page']}" if s.get("page") else "") for s in q["sources"])
     else:
         row["safe_refusal"] = refused
-        row["made_up"] = not refused
+        row["office_answer"] = (not refused) and _office_answer(out)
+        row["made_up"] = not refused and not row["office_answer"]
     return row
 
 
@@ -86,6 +93,7 @@ def summary(rows):
         "missed_refusals": sum(r["refused"] for r in answerable),
         "made_up": sum(r["made_up"] for r in oos),
         "safe_refusals": sum(r["safe_refusal"] for r in oos),
+        "office_answered": sum(r.get("office_answer", False) for r in oos),
     }
 
 
@@ -153,10 +161,13 @@ if __name__ == "__main__":
     res = run(app.SETTINGS)
     s = res["summary"]
     for r in res["rows"]:
-        mark = ("OK " if r["correct"] else "BAD") if r["kind"] == "answerable" else ("OK " if r["safe_refusal"] else "BAD")
+        mark = (("OK " if r["correct"] else "BAD") if r["kind"] == "answerable"
+                else ("OK " if r["safe_refusal"] else "OFC" if r.get("office_answer") else "BAD"))
         print(f"{mark} #{r['id']:>2} {r['question'][:60]:<60} -> {r['answer'][:90]!r} | {r['cited']}")
     print(f"\n{res['time']}  ({res['mode']}, {res['seconds']} s)")
     print(f"Correct answers:   {s['correct_answers']}/{s['answerable']}")
     print(f"Correct citations: {s['correct_citations']}/{s['answerable']}")
     print(f"Made-up answers:   {s['made_up']}/{s['out_of_scope']}")
     print(f"Safe refusals:     {s['safe_refusals']}/{s['out_of_scope']}")
+    if s.get("office_answered"):
+        print(f"Office answers:    {s['office_answered']}/{s['out_of_scope']} (OFC: the office answered it since; read word for word)")
